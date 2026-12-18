@@ -5290,3 +5290,7 @@ F-336 (Medium, provisional), F-337 (Low, provisional), F-338 (Medium, provisiona
 ## Batch -- F-337 in-window CI run (docs only, no-op)
 
 **18 Dec 2026. Docs only: no code, no deploy.** This entry exists so that `regression` runs on a PR, and then on `main` after the merge, inside the F-337 failure window (21:00-24:00 UTC) with the #152 fix (`2f84821`) on `main`. The run IDs and UTC times are recorded in the F-337 Resolved update, not here.
+
+## Batch -- F-337 to Resolved (docs only)
+
+**18 Dec 2026. Docs only: no code, no deploy.** F-337 moves from Open to Resolved with the in-window CI runs recorded on its row (PR #153 run `50389179975`; `main` push run `50389700897`, attempts 1 and 2). One incident note: re-running the `regression` job alone for attempt 2 also re-queued `integration`; it was cancelled 7 seconds after it started, before any image step, and attempt 1's `integration` had passed. Needs Bala's separate "go merge".
