@@ -1,5 +1,5 @@
 import { PrismaClient } from '@badminton/database';
-import { SERVICE_URLS, signJwt, assertDisposableDatabase } from '@badminton/test-harness';
+import { SERVICE_URLS, signJwt, assertDisposableDatabase, upsertZonedBranch } from '@badminton/test-harness';
 import { addMonthsUtc } from '../branchTime.js';
 
 export const db = new PrismaClient();
@@ -8,6 +8,8 @@ export const internalKey = process.env.INTERNAL_SERVICE_KEY || 'test-service-key
 
 export const TENANT_ID = '11111111-1111-1111-1111-111111111111';
 export const BRANCH_ID = '22222222-2222-2222-2222-222222222222';
+// F-337: the zoned branch (id and upsert) is shared from the harness; re-exported for the sections.
+export { ZONED_BRANCH_ID } from '@badminton/test-harness';
 export const USER_ID_1 = '33333333-3333-3333-3333-333333333333';
 export const USER_ID_2 = '44444444-4444-4444-4444-444444444444';
 
@@ -157,6 +159,8 @@ export async function setupBaseFixtures(): Promise<SlotEngineContext> {
     update: {},
     create: { id: BRANCH_ID, tenantId: TENANT_ID, name: 'Regression Branch', status: 'ACTIVE', timezone: 'UTC' },
   });
+
+  await upsertZonedBranch(db, TENANT_ID);
 
   // F-206: the regression tenant holds ACTIVE entitlements for both gated modules, so every
   // pre-F-206 admin-config section (admin-operations, availability-generation-api) that hits
