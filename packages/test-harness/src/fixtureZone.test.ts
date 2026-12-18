@@ -7,7 +7,9 @@ import {
   zoneLocalDate,
   zoneLocalHHmm,
   zoneLocalIsoWeekday,
+  fixtureZone,
 } from './fixtureZone';
+import { upsertZonedBranch, ZONED_BRANCH_ID } from './zonedBranch';
 
 const at = (h: number, m = 0) => new Date(Date.UTC(2026, 9, 14, h, m)); // Wed 14 Oct 2026
 
@@ -68,4 +70,15 @@ test('zone-local date and weekday follow the shifted wall clock', () => {
   assert.equal(zoneLocalDate(zone, now), '2026-10-15');
   assert.equal(zoneLocalIsoWeekday(zone, now), 4);
   assert.equal(zoneLocalIsoWeekday(pickFixtureZone(at(7)), at(7)), 3);
+});
+
+test('upsertZonedBranch writes the per-run zone on both create and update', async () => {
+  let seen: any;
+  const db = { branch: { upsert: async (args: any) => { seen = args; return {}; } } } as any;
+  await upsertZonedBranch(db, 'tenant-1');
+  assert.equal(seen.where.id, ZONED_BRANCH_ID);
+  assert.equal(seen.update.timezone, fixtureZone().name);
+  assert.deepEqual(seen.create, {
+    id: ZONED_BRANCH_ID, tenantId: 'tenant-1', name: 'Regression Zoned Branch', status: 'ACTIVE', timezone: fixtureZone().name,
+  });
 });
