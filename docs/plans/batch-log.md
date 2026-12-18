@@ -5286,3 +5286,7 @@ F-336 (Medium, provisional), F-337 (Low, provisional), F-338 (Medium, provisiona
 ## Batch -- admin-v2 S1 findings: F-346, F-347, F-348 logged (docs only)
 
 **18 Oct 2026. Opened, not closed; docs only, no fix.** Three defects found while building S1 (PR #146) are logged Open, provisional, each with a Confirmed-ID entry in `docs/plans/pending-findings.md`. Chief assigned the three IDs; **the row text was drafted by Claude Code from its own S1 report, and the number-to-finding mapping (F-346 branch list 403, F-347 unguarded localStorage, F-348 stale e2e and claims tests) was inferred from the order of that report** (Chief gave the range, not the mapping): Chief to correct if it differs. F-346 is Medium (it blocks the manager role; reproduced live with curl: `403` with the data in the body); F-347 and F-348 are Low. Severities are Claude Code's proposal. F-346 to F-348 appeared nowhere in `docs/` beforehand. **Not done here:** no fix; PR #146 carries only a frontend mitigation for F-346 and the corrected `claims.test.ts` for F-348's second half.
+
+## Batch -- F-337 in-window CI run (docs only, no-op)
+
+**18 Dec 2026. Docs only: no code, no deploy.** This entry exists so that `regression` runs on a PR, and then on `main` after the merge, inside the F-337 failure window (21:00-24:00 UTC) with the #152 fix (`2f84821`) on `main`. The run IDs and UTC times are recorded in the F-337 Resolved update, not here.
