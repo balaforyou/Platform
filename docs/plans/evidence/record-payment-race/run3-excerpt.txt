@@ -1,0 +1,14 @@
+--- Step 2 race — eight concurrent record-payment calls (different keys) leave exactly one captured intent; the loser is refused, not double-recorded ---
+RACE_EVIDENCE concurrent statuses=[200,400,400,400,400,400,400,400] capturedIntents=1
+    PASS  Step 2 race — eight concurrent record-payment calls (different keys) leave exactly one captured intent; the loser is refused, not double-recorded (59ms)
+--- Step 2 race — recording at the expiry boundary never leaves a captured intent on a released booking (concurrent sweeps, 24 bookings straddling heldUntil) ---
+{"level":40,"time":1797661764248,"pid":1973,"hostname":"vm","msg":"record-payment: booking e5589c98-a821-4963-894f-5588a5d6e29f was no longer HELD at confirm; removed intent 30c29e01-da3b-48d3-8e37-785a6f3bba51 (cash, 20000 paise)"}
+{"level":40,"time":1797661764261,"pid":1973,"hostname":"vm","msg":"record-payment: booking 42be364e-f799-4326-a77d-be029daea186 was no longer HELD at confirm; removed intent 98f40d44-3219-4991-a28f-51d311a28cac (cash, 20000 paise)"}
+RACE_EVIDENCE boundary statuses=[200,200,409,409,409,409,409,409,409,409,409,409,409,409,409,409,409,409,409,409,409,409,409,409] violations=0
+    PASS  Step 2 race — recording at the expiry boundary never leaves a captured intent on a released booking (concurrent sweeps, 24 bookings straddling heldUntil) (938ms)
+--- Step 2 race — confirm refuses a booking that is no longer HELD with BOOKING_NOT_HELD and never flips a released booking back to CONFIRMED ---
+    PASS  Step 2 race — confirm refuses a booking that is no longer HELD with BOOKING_NOT_HELD and never flips a released booking back to CONFIRMED (22ms)
+  PASS  Step 2 race — eight concurrent record-payment calls (different keys) leave exactly one captured intent; the loser is refused, not double-recorded  (59ms)
+  PASS  Step 2 race — recording at the expiry boundary never leaves a captured intent on a released booking (concurrent sweeps, 24 bookings straddling heldUntil)  (938ms)
+  PASS  Step 2 race — confirm refuses a booking that is no longer HELD with BOOKING_NOT_HELD and never flips a released booking back to CONFIRMED  (22ms)
+  36/36 sections passed

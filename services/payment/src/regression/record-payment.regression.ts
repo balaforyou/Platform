@@ -152,7 +152,7 @@ export const recordPaymentSections: Section<PaymentContext>[] = [
         }
       })();
       const results = await Promise.all(ids.map(async (id, i) => {
-        await new Promise((r) => setTimeout(r, 120 + i * 12)); // land right on each booking's own boundary
+        await new Promise((r) => setTimeout(r, 114 + i * 15)); // skew -36ms..+33ms around each booking's own heldUntil, so some land before it, some after
         const r = await record(id, { paymentMethod: 'cash' }, `rp-edge-${id}`);
         return r.status;
       }));
