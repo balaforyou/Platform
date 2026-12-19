@@ -37,10 +37,10 @@ async function step(name, fn) {
   try {
     const detail = await fn();
     results.push({ step: name, ok: true, detail: detail ?? null, ms: Date.now() - started });
-    console.log('PASS', name, detail ?? '');
+    console.log('PASS', JSON.stringify(name), JSON.stringify(detail ?? ''));
   } catch (e) {
     results.push({ step: name, ok: false, error: String(e.message ?? e).split('\n').find((l) => l.trim()) ?? 'error', ms: Date.now() - started });
-    console.log('FAIL', name, String(e.message ?? e).split('\n').find((l) => l.trim()) ?? 'error');
+    console.log('FAIL', JSON.stringify(name), JSON.stringify(String(e.message ?? e).split('\n').find((l) => l.trim()) ?? 'error'));
   }
 }
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
@@ -74,7 +74,7 @@ await step('2 dashboard shows the seeded day', async () => {
   await shot(admin, '02-dashboard');
   const t = await text(admin);
   expect(/Guest Occupancy/.test(t) && /Total Guests Today/.test(t), 'dashboard did not render');
-  return t.match(/Dues Collected\s*\n?\s*(₹[\d,]+)/)?.[1] ?? null;
+  return t.match(/Dues Collected\s+(₹[\d,]+)/)?.[1] ?? null;
 });
 
 // 3. Awaiting payment, then record cash and UPI ----------------------------------------------
@@ -97,7 +97,7 @@ async function recordPayment(method, txn) {
   await dlg.getByLabel('Method').selectOption(method);
   if (txn) await dlg.getByLabel('UPI transaction ID').fill(txn);
   await shot(admin, `03-record-${method}-dialog`);
-  await dlg.getByRole('button', { name: /^Record|Confirm|Save/ }).last().click();
+  await dlg.getByRole('button', { name: /^(Record|Confirm|Save)/ }).last().click();
   await dlg.waitFor({ state: 'hidden', timeout: 10000 });
   await admin.waitForTimeout(1200);
 }
