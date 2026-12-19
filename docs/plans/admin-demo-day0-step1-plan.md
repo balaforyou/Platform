@@ -6,7 +6,7 @@ Date: 19 Dec 2026. Scope: Day 0 and Step 1 only. Nothing here is committed. Day 
 
 I said there was "no payment concept anywhere". That was wrong. `BookingRule.prepaymentRequired` (Boolean, default true, per pool, `schema.prisma:349`) exists and is written and validated in slot-engine and shown in admin-web. Nothing reads it when booking or confirming. So R1 has to reconcile two sources of truth (see 2.1).
 
-## 1. Day 0 evidence (raw results and the script lived in the session scratch folder and are not committed; the figures below are copied from them)
+## 1. Day 0 evidence (raw results and the script are committed under `docs/plans/evidence/admin-demo-day0/`)
 
 | # | Question | Result |
 |---|----------|--------|
