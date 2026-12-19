@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Clock, IndianRupee, Plus, Trash2 } from 'lucide-react';
-import { Badge, Banner, Button, Card, IconButton, LoadingState, TextField, TimeField } from '../../../components';
+import { Badge, Banner, Button, Card, IconButton, LoadingState, Modal, TextField, TimeField } from '../../../components';
 import { useAdminAuth } from '../../../auth/AdminAuthContext';
 import { errorMessage } from '../../../lib/errorMessage';
 import { useBranches, useSaveGuestPricing, useSaveMemberRates, useTenantRates } from '../queries';
 import { nonNegativeAmount, validateTimeWindows, type TimeWindow } from '../schemas';
+import { useAdminApi } from '../../../lib/useAdminApi';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAdminTenant } from '../../../auth/AdminTenantContext';
+import {
+  applyPricingToBranches,
+  describePricing,
+  savedPricingBody,
+  type ApplyResult,
+} from '../applyPricingToAll';
+import { courtGroupsKeys } from '../queries';
 
 /**
  * F-220 §3.2 / F-224 — Custom Pricing Rates. Branch-wide guest-only Standard + Peak rate, plus
@@ -70,6 +80,34 @@ export function PricingRates({ branchId }: { branchId: string }) {
     windows.length !== srvWindows.length ||
     windows.some((w, i) => !srvWindows[i] || w.start !== srvWindows[i].start || w.end !== srvWindows[i].end);
   const ratesDirty = standard !== srvStandard || peak !== srvPeak;
+
+  // "Apply to all branches": copies what is SAVED for this branch (never the unsaved form) to
+  // every other branch, one PATCH after another, with a per-branch result.
+  const api = useAdminApi();
+  const qc = useQueryClient();
+  const { tenant } = useAdminTenant();
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [applyRunning, setApplyRunning] = useState(false);
+  const [applyResults, setApplyResults] = useState<ApplyResult[] | null>(null);
+  const otherBranches = useMemo(
+    () => (branches.data ?? []).filter((b) => b.id !== branchId && b.status !== 'DRAFT').map((b) => ({ id: b.id, name: b.name })),
+    [branches.data, branchId],
+  );
+  const savedBody = useMemo(() => savedPricingBody(branch), [branch]);
+  const unsaved = windowsDirty || ratesDirty;
+  const runApply = async () => {
+    if (!savedBody) return;
+    setApplyRunning(true);
+    setApplyResults([]);
+    await applyPricingToBranches(
+      otherBranches,
+      savedBody,
+      (id, body) => api.patch(`/tenant/branches/${id}/guest-pricing`, body),
+      setApplyResults,
+    );
+    setApplyRunning(false);
+    qc.invalidateQueries({ queryKey: courtGroupsKeys.branches(tenant?.id) });
+  };
 
   const setWindow = (i: number, patch: Partial<TimeWindow>) =>
     setWindows((ws) => ws.map((w, j) => (j === i ? { ...w, ...patch } : w)));
@@ -245,6 +283,70 @@ export function PricingRates({ branchId }: { branchId: string }) {
         </div>
       )}
       {savedWhat === 'rates' && !ratesDirty && <Banner tone="success">Rates saved.</Banner>}
+
+      {isOwner && otherBranches.length > 0 && (
+        <div style={{ marginTop: 'var(--av2-space-3)' }}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setApplyResults(null);
+              setApplyOpen(true);
+            }}
+            disabled={unsaved || !savedBody}
+          >
+            Apply to all branches
+          </Button>
+          {unsaved && (
+            <p style={{ margin: '4px 0 0', fontSize: 'var(--av2-text-xs)', color: 'var(--av2-muted)' }}>
+              Save your changes first. Only the saved pricing is copied.
+            </p>
+          )}
+          {!unsaved && !savedBody && (
+            <p style={{ margin: '4px 0 0', fontSize: 'var(--av2-text-xs)', color: 'var(--av2-muted)' }}>
+              Save a Standard Rate for this branch first.
+            </p>
+          )}
+        </div>
+      )}
+      <Modal
+        open={applyOpen}
+        onOpenChange={(o) => !applyRunning && setApplyOpen(o)}
+        title="Apply pricing to all branches"
+        footer={
+          applyResults === null ? (
+            <>
+              <Button variant="secondary" onClick={() => setApplyOpen(false)}>Cancel</Button>
+              <Button onClick={runApply}>Apply to {otherBranches.length} branch{otherBranches.length === 1 ? '' : 'es'}</Button>
+            </>
+          ) : (
+            <Button onClick={() => setApplyOpen(false)} disabled={applyRunning}>Close</Button>
+          )
+        }
+      >
+        {savedBody && (
+          <div style={{ display: 'grid', gap: 'var(--av2-space-3)' }}>
+            <p style={{ margin: 0 }}>
+              This replaces the guest pricing of {otherBranches.map((b) => b.name).join(', ')} with this branch's saved pricing:
+            </p>
+            <ul style={{ margin: 0, paddingLeft: 'var(--av2-space-4)' }}>
+              {describePricing(savedBody).map((line) => <li key={line}>{line}</li>)}
+            </ul>
+            <p style={{ margin: 0, fontSize: 'var(--av2-text-xs)', color: 'var(--av2-muted)' }}>
+              Member pricing and per-slot prices are not changed.
+            </p>
+            {applyResults !== null && (
+              <ul aria-label="Results" style={{ margin: 0, paddingLeft: 'var(--av2-space-4)' }}>
+                {applyResults.map((r) => (
+                  <li key={r.branchId} style={{ color: r.ok ? 'var(--av2-text)' : 'var(--av2-danger)' }}>
+                    {r.name}: {r.ok ? 'updated' : `failed (${r.error}). Safe to run again.`}
+                  </li>
+                ))}
+                {applyRunning && <li>Working…</li>}
+              </ul>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {save.error && <Banner tone="error">{errorMessage(save.error)}</Banner>}
 

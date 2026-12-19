@@ -54,6 +54,7 @@ export interface TenantPaymentSettings {
   id: string;
   paymentMode?: 'OFFLINE' | 'ONLINE';
   holdPolicy?: 'MINUTES_30' | 'UNTIL_SLOT_START';
+  logo?: string | null;
 }
 
 const paymentSettingsKey = (tenantId?: string) => ['branch-settings', 'payment', tenantId] as const;
@@ -75,6 +76,17 @@ export function useSaveHoldPolicy() {
   return useMutation({
     mutationFn: (holdPolicy: 'MINUTES_30' | 'UNTIL_SLOT_START') =>
       api.patch<TenantPaymentSettings>(`/tenant/tenants/${tenant?.id}`, { holdPolicy }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: paymentSettingsKey(tenant?.id) }),
+  });
+}
+
+/** Step 3: save the tenant's logo address (`PATCH /tenant/tenants/:id`, owner-only). Empty clears it. */
+export function useSaveTenantLogo() {
+  const api = useAdminApi();
+  const qc = useQueryClient();
+  const { tenant } = useAdminTenant();
+  return useMutation({
+    mutationFn: (logo: string | null) => api.patch<TenantPaymentSettings>(`/tenant/tenants/${tenant?.id}`, { logo }),
     onSuccess: () => qc.invalidateQueries({ queryKey: paymentSettingsKey(tenant?.id) }),
   });
 }

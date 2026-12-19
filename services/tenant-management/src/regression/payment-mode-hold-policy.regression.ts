@@ -53,3 +53,63 @@ export const paymentModeHoldPolicySections: Section<TenantContext>[] = [
     },
   },
 ];
+
+/**
+ * Step 3: PATCH /tenants/:id validates Tenant.logo (https URL or a site path), clears on null/''.
+ */
+export const tenantLogoSections: Section<TenantContext>[] = [
+  {
+    name: 'Step 3: PATCH /tenants/:id logo — https URL and site path accepted, javascript:/data:/http:/protocol-relative/oversized refused, null clears',
+    async run() {
+      const tRes = await fetch(`${tenantUrl}/tenants`, {
+        method: 'POST',
+        headers: internalHeaders,
+        body: JSON.stringify({ name: 'Step3 Logo Tenant', subdomain: `step3logo${Date.now()}`, appName: 'Step3', themeColor: '#224466' }),
+      });
+      const tenant = ((await tRes.json()) as any).data;
+      const owner = ownerToken('00000000-0000-4000-8000-0000000000dd', tenant.id);
+      const patch = (body: unknown) =>
+        fetch(`${tenantUrl}/tenants/${tenant.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner}` },
+          body: JSON.stringify(body),
+        });
+      const logoNow = async () => (await db.tenant.findUniqueOrThrow({ where: { id: tenant.id } })).logo;
+
+      for (const good of ['/tenants/csc/logo-1.png', 'https://cdn.example.com/a/logo.png']) {
+        const res = await patch({ logo: good });
+        if (res.status !== 200 || (await logoNow()) !== good) throw new Error(`Expected ${good} accepted, got ${res.status}`);
+      }
+      const keep = await logoNow();
+      const bad = [
+        'javascript:alert(1)',
+        'data:image/png;base64,AAAA',
+        'http://example.com/logo.png',
+        '//evil.example.com/logo.png',
+        'logo.png',
+        'https://',
+        '/ok.png with space',
+        `/${'a'.repeat(500)}`,
+        42,
+      ];
+      for (const value of bad) {
+        const res = await patch({ logo: value });
+        const body: any = await res.json();
+        console.log('STEP3_EVIDENCE logo_refused', JSON.stringify({ value: String(value).slice(0, 30), status: res.status, code: body?.error?.code }));
+        if (res.status !== 400 || body?.error?.code !== 'INVALID_LOGO') {
+          throw new Error(`Expected 400 INVALID_LOGO for ${String(value).slice(0, 40)}, got ${res.status}: ${JSON.stringify(body)}`);
+        }
+      }
+      if ((await logoNow()) !== keep) throw new Error('A refused logo PATCH changed the stored logo');
+
+      // A PATCH that does not mention logo leaves it alone; null and '' clear it.
+      await patch({ appName: 'Step3 renamed' });
+      if ((await logoNow()) !== keep) throw new Error('A PATCH without logo must not touch it');
+      for (const clear of [null, '']) {
+        await patch({ logo: keep });
+        const res = await patch({ logo: clear });
+        if (res.status !== 200 || (await logoNow()) !== null) throw new Error(`Expected logo cleared by ${JSON.stringify(clear)}`);
+      }
+    },
+  },
+];
