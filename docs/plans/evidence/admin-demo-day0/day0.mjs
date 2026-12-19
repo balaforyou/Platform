@@ -132,7 +132,7 @@ try {
   cfg.tenant.name = 'Day0 Provisioned'; cfg.tenant.subdomain = `day0prov-${Date.now()}`;
   const cfgPath = path.join(path.dirname(new URL(import.meta.url).pathname), 'prov.json');
   writeFileSync(cfgPath, JSON.stringify(cfg));
-  const prov = spawnSync('node', [`${REPO}/scripts/provision-tenant.mjs`, '--config', cfgPath], { env: { ...process.env, TENANT_SERVICE_URL: SVC.tenant, SLOT_ENGINE_URL: SVC.slot, INTERNAL_SERVICE_KEY: KEY }, encoding: 'utf8' });
+  const prov = spawnSync(process.execPath, [`${REPO}/scripts/provision-tenant.mjs`, '--config', cfgPath], { env: { ...process.env, TENANT_SERVICE_URL: SVC.tenant, SLOT_ENGINE_URL: SVC.slot, INTERNAL_SERVICE_KEY: KEY }, encoding: 'utf8' });
   const pt = await db.tenant.findUnique({ where: { subdomain: cfg.tenant.subdomain } });
   out.T6_provisioning = {
     exitStatus: prov.status, tail: (prov.stdout + prov.stderr).trim().split('\n').slice(-4),
