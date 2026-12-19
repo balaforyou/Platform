@@ -1,0 +1,237 @@
+{
+  "fixtures": {
+    "tenant": "94991ff7-1e86-4078-ae8e-7683e1c53ec9",
+    "pool1": "da9bc6df-c6f8-467c-849a-bb82d40953d9",
+    "windows": [
+      "38952b1e-14ef-418d-b34c-f97f34393486",
+      "e40d4be8-469c-4225-8aa1-3645c95fb00a",
+      "e8cb07d7-77b9-4fd4-b403-c88d11ac8101",
+      "5077e4cf-9516-4440-a5b9-b9c2d9f15098",
+      "7807a92f-88f8-4214-8ad1-e814ed8bce3d",
+      "81f7cac8-49db-4033-a0b4-676d7b42aa95"
+    ]
+  },
+  "T1_simulate_capture": {
+    "hold": {
+      "status": 201,
+      "msg": ""
+    },
+    "termsAcceptedSetDirectlyInDb": true,
+    "createIntent": {
+      "status": 200,
+      "msg": ""
+    },
+    "intentRowsBefore": 1,
+    "simulateCaptureAsGuest": {
+      "status": 404,
+      "code": "NOT_FOUND",
+      "msg": "Not Found"
+    },
+    "bookingStatusAfter": "HELD",
+    "intent": {
+      "status": "pending",
+      "gatewayRef": "pay_mock_5495a9765"
+    }
+  },
+  "T2_confirm_no_payment": {
+    "intentRows": 0,
+    "confirmWithInternalKey": {
+      "status": 409,
+      "code": "PAYMENT_NOT_CAPTURED",
+      "msg": "Booking cannot be confirmed: no captured payment is recorded for it"
+    },
+    "bookingStatusAfter": "HELD",
+    "confirmWithGuestJwt": {
+      "status": 401,
+      "code": "UNAUTHORIZED",
+      "msg": "Unauthorized internal service access"
+    }
+  },
+  "T3_closed_override": {
+    "pattern": {
+      "status": 201,
+      "msg": ""
+    },
+    "D1_windows_before_closing": 4,
+    "closeD1_after_generation": {
+      "status": 201,
+      "msg": ""
+    },
+    "D1_windows_after_closing": 4,
+    "guestBookingOnClosedDay": {
+      "status": 201,
+      "msg": ""
+    },
+    "adminCashBookingOnClosedDay": {
+      "status": 201,
+      "msg": ""
+    },
+    "closeD2_before_generation": {
+      "status": 201,
+      "msg": ""
+    },
+    "D2_windows_generated_after_closing": 0
+  },
+  "T4_blocked_window": {
+    "createBlockedWindow": {
+      "status": 200,
+      "msg": ""
+    },
+    "guestBookingOnBlocked": {
+      "status": 409,
+      "code": "SLOT_BLOCKED",
+      "msg": "Slot is blocked"
+    },
+    "adminCashBookingOnBlocked": {
+      "status": 409,
+      "code": "SLOT_BLOCKED",
+      "msg": "Slot is blocked"
+    },
+    "adminCashBookingOnAdjacentSlot_14to15": {
+      "status": 409,
+      "code": "SLOT_BLOCKED",
+      "msg": "Slot is blocked"
+    },
+    "adminCashBookingOnNonAdjacentSlot_15to16_control": {
+      "status": 201,
+      "msg": ""
+    }
+  },
+  "T5_member_gating": {
+    "POST /groups (owner jwt)": {
+      "status": 403,
+      "code": "MODULE_NOT_ENTITLED",
+      "msg": "Module not entitled: MEMBER_MANAGEMENT"
+    },
+    "GET /groups (owner jwt)": {
+      "status": 403,
+      "code": "MODULE_NOT_ENTITLED",
+      "msg": "Module not entitled: MEMBER_MANAGEMENT"
+    },
+    "POST /member-group-assignments (owner jwt)": {
+      "status": 403,
+      "code": "MODULE_NOT_ENTITLED",
+      "msg": "Module not entitled: MEMBER_MANAGEMENT"
+    },
+    "GET /member-group-assignments (owner jwt)": {
+      "status": 403,
+      "code": "MODULE_NOT_ENTITLED",
+      "msg": "Module not entitled: MEMBER_MANAGEMENT"
+    },
+    "POST /member/today-assignment/confirm (owner jwt)": {
+      "status": 400,
+      "code": "BAD_REQUEST",
+      "msg": "assignmentId is required"
+    },
+    "POST /member/today-assignment/confirm (member jwt)": {
+      "status": 403,
+      "code": "MEMBER_REQUIRED",
+      "msg": "Member access required"
+    },
+    "staticMemberishRoutes": [
+      {
+        "route": "GET /branches/:id/guest-month-summary",
+        "gates": "NONE"
+      },
+      {
+        "route": "GET /resource-pools/:id/guest-ledger",
+        "gates": "NONE"
+      },
+      {
+        "route": "GET /branches/:id/member-attendance",
+        "gates": "NONE"
+      },
+      {
+        "route": "POST /blocked-windows",
+        "gates": "GUEST_BOOKING"
+      },
+      {
+        "route": "POST /bookings",
+        "gates": "NONE"
+      },
+      {
+        "route": "POST /booking-orders",
+        "gates": "NONE"
+      },
+      {
+        "route": "POST /bookings/negotiated",
+        "gates": "NONE"
+      },
+      {
+        "route": "GET /member/today-assignment",
+        "gates": "NONE"
+      },
+      {
+        "route": "POST /member/today-assignment/confirm",
+        "gates": "NONE"
+      },
+      {
+        "route": "POST /member/today-assignment/decline",
+        "gates": "NONE"
+      },
+      {
+        "route": "GET /member/calendar",
+        "gates": "NONE"
+      },
+      {
+        "route": "GET /resource-pools/:id/member-collision-preview",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "POST /groups",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "GET /groups",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "GET /groups/expiring-renewals",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "GET /groups/:id/roster",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "GET /groups/:id/release-eligibility",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "POST /member-group-assignments",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "GET /member-group-assignments",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "PATCH /member-group-assignments/:id",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "POST /member-group-assignments/:id/renew",
+        "gates": "MEMBER_MANAGEMENT"
+      },
+      {
+        "route": "POST /bookings/sweep",
+        "gates": "NONE"
+      }
+    ]
+  },
+  "T6_provisioning": {
+    "exitStatus": 0,
+    "tail": [
+      "--- provisioned ---",
+      "tenant 578b303b-c5b8-44a1-bda3-aa003d2fd17d  (day0prov-1797653428969)",
+      "{\"branch\":\"JBC Old Court\",\"branchId\":\"55fefd53-9e67-4db4-9d7c-172e2b83293b\",\"poolId\":\"716e2ef3-afc4-4ece-b812-7e4d398ecd47\"}",
+      "{\"branch\":\"JBC New Court\",\"branchId\":\"10958809-4101-4b39-a488-020eff2b4a43\",\"poolId\":\"de46d7eb-6e87-4b72-8ead-7d7d46dc2a86\"}"
+    ],
+    "tenantCreated": true,
+    "entitlementRows": 0,
+    "userRows": 0,
+    "roleAssignmentRows": 0,
+    "bookings": 0,
+    "logoSet": "/logo-jbc.png"
+  }
+}

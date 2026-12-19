@@ -116,7 +116,34 @@ server.patch('/tenants/:id', async (request, reply) => {
 
   const { name, logo, themeColor, appName, plan, status, contactInfo, billingInfo,
           aboutDescription, facilities, photos,
-          memberPeakDefaultRate, memberNonPeakDefaultRate } = request.body as any;
+          memberPeakDefaultRate, memberNonPeakDefaultRate, paymentMode, holdPolicy } = request.body as any;
+
+  // Demo pivot Step 1 (R1/R2): paymentMode is the tenant's single source of truth for payment
+  // collection. Only OFFLINE can be set today: ONLINE is shown in the admin screen as "coming soon"
+  // and refused here until online collection ships (Chief ruling 19 Dec 2026).
+  if (paymentMode !== undefined) {
+    if (paymentMode === 'ONLINE') {
+      reply.status(400);
+      const err = new Error('Online payment mode is not available yet');
+      (err as any).statusCode = 400;
+      (err as any).code = 'PAYMENT_MODE_NOT_AVAILABLE';
+      throw err;
+    }
+    if (paymentMode !== 'OFFLINE') {
+      reply.status(400);
+      const err = new Error('paymentMode must be OFFLINE');
+      (err as any).statusCode = 400;
+      (err as any).code = 'BAD_REQUEST';
+      throw err;
+    }
+  }
+  if (holdPolicy !== undefined && holdPolicy !== 'MINUTES_30' && holdPolicy !== 'UNTIL_SLOT_START') {
+    reply.status(400);
+    const err = new Error('holdPolicy must be MINUTES_30 or UNTIL_SLOT_START');
+    (err as any).statusCode = 400;
+    (err as any).code = 'BAD_REQUEST';
+    throw err;
+  }
 
   // F-133 §5: tenant-wide member batch pricing defaults -- same shape/validation posture as
   // the existing nullable-Decimal fields above, own array skipped-when-undefined pattern so an
@@ -150,6 +177,8 @@ server.patch('/tenants/:id', async (request, reply) => {
       ...(photos !== undefined ? { photos } : {}),
       ...(memberPeakDefaultRate !== undefined ? { memberPeakDefaultRate } : {}),
       ...(memberNonPeakDefaultRate !== undefined ? { memberNonPeakDefaultRate } : {}),
+      ...(paymentMode !== undefined ? { paymentMode } : {}),
+      ...(holdPolicy !== undefined ? { holdPolicy } : {}),
     },
   });
 

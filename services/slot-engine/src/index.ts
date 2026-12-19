@@ -5,6 +5,7 @@ import { responseEnvelopePlugin, requireInternalKey, assertInternalServiceKeyCon
 import { PrismaClient, BookingStatus, AllocationMode, PricingMode, Prisma, AvailabilityOverrideType, TenantModule } from '@badminton/database';
 import { resolveEntitlementState, entitlementAllows } from '@badminton/shared-types';
 import { ensureAvailabilityWindowsForDate, reconcilePatternWindows } from './availabilityGeneration.js';
+import { resolveHeldUntil } from './holdPolicy.js';
 import {
   DEFAULT_TIME_ZONE,
   addBranchDays,
@@ -2648,6 +2649,7 @@ server.get('/resource-pools/:id/guest-ledger', async (request, reply) => {
     return {
       bookingId: b.id,
       status: b.status,
+      releaseReason: b.releaseReason ?? null, // 'HOLD_EXPIRED' only from held_booking_expiry
       date: b.window.startTime,
       windowStart: b.window.startTime,
       windowEnd: b.window.endTime,
@@ -4427,7 +4429,7 @@ server.post('/bookings', async (request, reply) => {
       // are lightweight placeholders occupying the remaining windows so every existing
       // windowId-keyed availability/capacity query keeps working unmodified.
       const now = new Date();
-      const heldUntil = new Date(now.getTime() + 5 * 60 * 1000); // 5 minutes TTL
+      const heldUntil = await resolveHeldUntil(tx, tenantId, window.startTime, now); // tenant hold policy (Step 1)
       const bookingResourceId = pool.allocationMode === AllocationMode.FIXED_INSTANCE
         ? targetResource
         : pooledResourceId;
@@ -4846,7 +4848,7 @@ server.post('/booking-orders', async (request, reply) => {
         }
 
         const now = new Date();
-        const heldUntil = new Date(now.getTime() + 5 * 60 * 1000);
+        const heldUntil = await resolveHeldUntil(tx, tenantId, window.startTime, now);
         const bookingResourceId = pool.allocationMode === AllocationMode.FIXED_INSTANCE ? targetResource : pooledResourceId;
 
         return tx.booking.create({
@@ -5030,7 +5032,7 @@ server.post('/bookings/negotiated', async (request, reply) => {
       }
 
       const now = new Date();
-      const heldUntil = new Date(now.getTime() + 5 * 60 * 1000);
+      const heldUntil = await resolveHeldUntil(tx, tenantId, window.startTime, now);
 
       // F-205 / F-186: same assignment as the self-service path, but single-window (no
       // lockedWindows array, no child cascade) — the union collapses to the one windowId.
@@ -5133,6 +5135,23 @@ server.post('/bookings/:id/confirm', async (request, reply) => {
   if (booking.status !== BookingStatus.HELD) {
     reply.status(400);
     throw new Error('Only held bookings can be confirmed');
+  }
+
+  // F-351 (demo pivot Step 1, R2): no captured payment, no confirmation. Every real caller already
+  // records a `guest_booking` intent as `captured` before it calls this route (Razorpay webhook,
+  // verify-payment, and POST /bookings/manual for cash / UPI-QR / payment-link), and the reconcile
+  // job only picks bookings that have one, so this refuses nothing legitimate. It sits after the
+  // idempotent CONFIRMED return, so a retried confirm still succeeds.
+  const capturedPayment = await prisma.paymentIntent.findFirst({
+    where: { referenceId: id, purpose: 'guest_booking', status: 'captured' },
+    select: { id: true },
+  });
+  if (!capturedPayment) {
+    reply.status(409);
+    const err = new Error('Booking cannot be confirmed: no captured payment is recorded for it');
+    (err as any).statusCode = 409;
+    (err as any).code = 'PAYMENT_NOT_CAPTURED';
+    throw err;
   }
 
   const updated = await prisma.$transaction(async (tx: any) => {
@@ -6842,7 +6861,9 @@ const heldBookingExpiryJob: JobDefinition = {
     // Step 1, verbatim from /bookings/sweep above.
     const expiredHolds = await prisma.booking.updateMany({
       where: { status: BookingStatus.HELD, heldUntil: { lt: ctx.now } },
-      data: { status: BookingStatus.RELEASED_NO_SHOW },
+      // releaseReason is how the admin screen tells an expired hold from a real no-show
+      // (Step 1, Chief ruling 19 Dec 2026): no enum change, no inference from stored fields.
+      data: { status: BookingStatus.RELEASED_NO_SHOW, releaseReason: 'HOLD_EXPIRED' },
     });
     return { processed: expiredHolds.count };
   },

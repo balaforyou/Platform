@@ -1,4 +1,4 @@
-import { Section, inspect } from '@badminton/test-harness';
+import { Section, inspect, captureTestPayment } from '@badminton/test-harness';
 import {
   db,
   baseUrl,
@@ -118,6 +118,7 @@ async function bookWindow(userId: string, idempotencyKey: string, body: Record<s
 }
 
 async function confirmBooking(id: string) {
+  await captureTestPayment(db, { bookingId: id }); // F-351: confirm needs a captured payment
   const res = await inspect(
     await fetch(`${baseUrl}/bookings/${id}/confirm`, {
       method: 'POST',

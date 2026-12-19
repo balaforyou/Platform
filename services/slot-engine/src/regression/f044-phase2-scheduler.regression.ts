@@ -1,4 +1,4 @@
-import { Section, fixtureZone, windowStartInZoneToday, minuteAheadInZoneToday, zoneLocalHHmm, zoneLocalIsoWeekday } from '@badminton/test-harness';
+import { Section, captureTestPayment, fixtureZone, windowStartInZoneToday, minuteAheadInZoneToday, zoneLocalHHmm, zoneLocalIsoWeekday } from '@badminton/test-harness';
 import { BookingStatus } from '@badminton/database';
 import { db, baseUrl, internalKey, SlotEngineContext, TENANT_ID, ZONED_BRANCH_ID, defaultTermDates } from './_fixtures';
 
@@ -345,6 +345,7 @@ export const f044Phase2SchedulerSections: Section<SlotEngineContext>[] = [
       // id from the db.booking.create() call above, never external input, but asserting the
       // shape here is genuinely useful (a malformed id here would otherwise 404 confusingly).
       if (!/^[0-9a-f-]{36}$/i.test(booking.id)) throw new Error(`Unexpected booking id shape: ${booking.id}`);
+      await captureTestPayment(db, { bookingId: booking.id }); // F-351: confirm needs a captured payment
       const confirmRes = await fetch(`${baseUrl}/bookings/${booking.id}/confirm`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${internalKey}` },

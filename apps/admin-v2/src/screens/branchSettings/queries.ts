@@ -48,3 +48,33 @@ export function useSaveBranchSettings(branchId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: branchesKey(tenant?.id) }),
   });
 }
+
+/** Demo pivot Step 1: tenant-wide payment mode and hold policy (`GET/PATCH /tenant/tenants/:id`). */
+export interface TenantPaymentSettings {
+  id: string;
+  paymentMode?: 'OFFLINE' | 'ONLINE';
+  holdPolicy?: 'MINUTES_30' | 'UNTIL_SLOT_START';
+}
+
+const paymentSettingsKey = (tenantId?: string) => ['branch-settings', 'payment', tenantId] as const;
+
+export function useTenantPaymentSettings() {
+  const api = useAdminApi();
+  const { tenant } = useAdminTenant();
+  return useQuery({
+    queryKey: paymentSettingsKey(tenant?.id),
+    enabled: !!tenant?.id,
+    queryFn: () => api.get<TenantPaymentSettings>(`/tenant/tenants/${tenant?.id}`),
+  });
+}
+
+export function useSaveHoldPolicy() {
+  const api = useAdminApi();
+  const qc = useQueryClient();
+  const { tenant } = useAdminTenant();
+  return useMutation({
+    mutationFn: (holdPolicy: 'MINUTES_30' | 'UNTIL_SLOT_START') =>
+      api.patch<TenantPaymentSettings>(`/tenant/tenants/${tenant?.id}`, { holdPolicy }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: paymentSettingsKey(tenant?.id) }),
+  });
+}

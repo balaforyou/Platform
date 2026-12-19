@@ -205,7 +205,7 @@ export const bookingOrdersSections: Section<SlotEngineContext>[] = [
   },
 
   {
-    name: 'F-310: a held order left past 5 minutes is swept independently, same as any other HELD row',
+    name: 'F-310: a held order left past its hold is swept independently, same as any other HELD row',
     async run() {
       const { pool } = await createPoolWithRule({});
       const morning = await createWindow(pool.id, 4);
@@ -228,6 +228,10 @@ export const bookingOrdersSections: Section<SlotEngineContext>[] = [
 
       const rowsAfter = await db.booking.findMany({ where: { id: { in: ids } } });
       console.log('F310_EVIDENCE sweep_release', JSON.stringify(rowsAfter.map((r) => ({ id: r.id, status: r.status }))));
+      // Step 1: the expiry job tags what it released so the admin screen can say "Hold expired".
+      if (rowsAfter.some((r) => r.status === BookingStatus.RELEASED_NO_SHOW && r.releaseReason !== 'HOLD_EXPIRED')) {
+        throw new Error(`Expected releaseReason HOLD_EXPIRED on swept holds, got ${JSON.stringify(rowsAfter.map((r) => r.releaseReason))}`);
+      }
       if (rowsAfter.some((r) => r.status !== BookingStatus.RELEASED_NO_SHOW && r.status !== BookingStatus.CANCELLED)) {
         throw new Error(`Expected both order members released by the sweep, got ${JSON.stringify(rowsAfter.map((r) => r.status))}`);
       }
