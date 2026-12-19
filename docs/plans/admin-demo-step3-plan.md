@@ -69,9 +69,9 @@ Each branches from `main` (merge `main` in, no rebase), carries full local regre
 | 26 Dec | Demo | |
 If time runs short, cut in this order: refund row and "Mark returned" (not started), "Apply to all branches" polish (the per-branch loop stays), second-logo URL option (the repo-file path stays), sample-bookings variety (confirmed + held stay).
 
-## 7. Questions and ambiguities for Bala
-1. Placeholder logos: I generate them as 512x512 PNGs (green "CSC" mark; second one a different colour and shape). Confirm PNG and that "different shape" can be, for example, a rounded square vs circle.
-2. Peak window end: "6:00 am to 10:00 am" is read as slots starting 6, 7, 8 and 9 (10:00 slot is standard). Confirm.
-3. Court names stay "Court 1..N"; should the pool be named "Courts" per branch? (Only visible in Court pool selectors when a branch has several pools.)
-4. The owner's real Google sign-in is only provable on the VM; locally I prove the same user through the dev login. Is that acceptable for the 23 Dec "local done" date?
-5. Sample bookings use fictional guests only; none of Bala's real contacts.
+## 7. Decisions (Bala, 19 Dec 2026: all five accepted as recommended)
+1. Placeholder logos: two 512x512 PNGs. Logo 1 a green "CSC" circle, logo 2 a different colour and a rounded square. **Decided.**
+2. Peak window "6:00 to 10:00" means slots starting 6, 7, 8 and 9; the 10:00 slot is standard. **Decided.**
+3. One pool named "Courts" per branch, courts named Court 1..N. **Decided.**
+4. The owner's real Google sign-in is proven on the VM (24-25 Dec); locally the same OWNER user is proven through the dev login, which counts for the 23 Dec "local done" date. **Decided.**
+5. Sample bookings use fictional guests only (`+91900000...`), none of Bala's real contacts. **Decided.**
