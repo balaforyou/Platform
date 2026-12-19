@@ -1,0 +1,110 @@
+{
+  "_comment": [
+    "Coimbatore Sports Club (csc) — the demo tenant for the admin demo (Step 3 PR C).",
+    "Everything here is demo data: the venue coordinates are approximate area centres, not real",
+    "Google Place values, and there is no googlePlaceId. Owner is Bala's own sign-in email.",
+    "",
+    "timezone is Asia/Kolkata: availability here is a recurring PATTERN (HH:mm + ISO weekdays), which",
+    "never reaches the naive-datetime parser F-087 describes (see provision-tenant.mjs's header), and",
+    "F-353's closed-date check and the booking horizon both read the branch clock.",
+    "",
+    "Peak window 06:00-10:00 is [start, end): a slot is peak when its start minute is >= 06:00 and",
+    "< 10:00 (resolveGuestBlanketRate in slot-engine), so the 6, 7, 8 and 9 o'clock slots are peak",
+    "and the 10:00 slot is standard. Pool defaultRate equals the standard rate so a pool read without",
+    "branch pricing still shows the right number.",
+    "",
+    "Run:  node scripts/provision-tenant.mjs --config scripts/tenants/csc.json",
+    "Then: node scripts/seed-demo-bookings.mjs --subdomain csc",
+    "Both are safe to re-run. Local databases only for the bookings script (see its header)."
+  ],
+  "tenant": {
+    "name": "Coimbatore Sports Club",
+    "subdomain": "csc",
+    "appName": "CSC Courts",
+    "themeColor": "#16803d",
+    "logo": "/tenants/csc/logo-1.png",
+    "holdPolicy": "UNTIL_SLOT_START"
+  },
+  "owner": { "email": "balaforyou@gmail.com" },
+  "entitlements": ["GUEST_BOOKING"],
+  "branches": [
+    {
+      "name": "RS Puram",
+      "address": "RS Puram, Coimbatore, Tamil Nadu, India",
+      "latitude": 11.0079,
+      "longitude": 76.9496,
+      "timezone": "Asia/Kolkata",
+      "workingDays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+      "workingHoursStart": "05:00",
+      "workingHoursEnd": "23:00",
+      "guestPricing": {
+        "guestStandardRate": 400,
+        "guestPeakRate": 600,
+        "guestPeakWindows": [{ "start": "06:00", "end": "10:00" }]
+      },
+      "pool": {
+        "name": "Courts",
+        "allocationMode": "POOLED",
+        "capacity": 4,
+        "minOccupancy": 1,
+        "minBookingDurationMinutes": 60,
+        "pricingMode": "FLAT",
+        "defaultRate": 400,
+        "resources": ["Court 1", "Court 2", "Court 3", "Court 4"],
+        "bookingRule": {
+          "guestOpenWindowDays": 7,
+          "gracePeriodMinutes": 30,
+          "guestAccessCutoffMinutes": 120,
+          "lowOccupancyThresholdPct": 50,
+          "prepaymentRequired": true
+        },
+        "availabilityPattern": {
+          "daysOfWeek": "1,2,3,4,5,6,7",
+          "startTime": "05:00",
+          "endTime": "23:00",
+          "slotDurationMinutes": 60,
+          "capacity": 4
+        }
+      }
+    },
+    {
+      "name": "Saravanampatti",
+      "address": "Saravanampatti, Coimbatore, Tamil Nadu, India",
+      "latitude": 11.0795,
+      "longitude": 76.9984,
+      "timezone": "Asia/Kolkata",
+      "workingDays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+      "workingHoursStart": "05:00",
+      "workingHoursEnd": "23:00",
+      "guestPricing": {
+        "guestStandardRate": 350,
+        "guestPeakRate": 500,
+        "guestPeakWindows": [{ "start": "06:00", "end": "10:00" }]
+      },
+      "pool": {
+        "name": "Courts",
+        "allocationMode": "POOLED",
+        "capacity": 3,
+        "minOccupancy": 1,
+        "minBookingDurationMinutes": 60,
+        "pricingMode": "FLAT",
+        "defaultRate": 350,
+        "resources": ["Court 1", "Court 2", "Court 3"],
+        "bookingRule": {
+          "guestOpenWindowDays": 7,
+          "gracePeriodMinutes": 30,
+          "guestAccessCutoffMinutes": 120,
+          "lowOccupancyThresholdPct": 50,
+          "prepaymentRequired": true
+        },
+        "availabilityPattern": {
+          "daysOfWeek": "1,2,3,4,5,6,7",
+          "startTime": "05:00",
+          "endTime": "23:00",
+          "slotDurationMinutes": 60,
+          "capacity": 3
+        }
+      }
+    }
+  ]
+}
