@@ -1,0 +1,71 @@
+{
+  "ranAt": "2026-12-19T08:08:08.573Z",
+  "results": [
+    {
+      "step": "1 owner signs in",
+      "ok": true,
+      "detail": null,
+      "ms": 742
+    },
+    {
+      "step": "2 dashboard shows the seeded day",
+      "ok": true,
+      "detail": "₹800",
+      "ms": 2838
+    },
+    {
+      "step": "3a awaiting payment list shows the held bookings",
+      "ok": true,
+      "detail": "HELD in database: 8",
+      "ms": 3829
+    },
+    {
+      "step": "3b record a cash payment",
+      "ok": true,
+      "detail": "CONFIRMED 17 -> 18",
+      "ms": 1688
+    },
+    {
+      "step": "3c record a UPI payment with a transaction id",
+      "ok": true,
+      "detail": "CONFIRMED 18 -> 19",
+      "ms": 1663
+    },
+    {
+      "step": "4 guest books a slot and pays at the venue",
+      "ok": true,
+      "detail": "booking 811bfeb1-12c3-4035-9e78-1ce12e77be52 HELD until 2026-12-20T15:30:00.000Z",
+      "ms": 14396
+    },
+    {
+      "step": "4b the guest hold appears in Awaiting payment",
+      "ok": true,
+      "detail": "Awaiting payment (3)",
+      "ms": 3349
+    },
+    {
+      "step": "5 owner renames a court",
+      "ok": true,
+      "detail": "Court 1, Court 2, Court 3, Show Court",
+      "ms": 4490
+    },
+    {
+      "step": "6 apply RS Puram pricing to all branches",
+      "ok": true,
+      "detail": "Saravanampatti 350/500 -> 400/600",
+      "ms": 2417
+    },
+    {
+      "step": "7 owner changes the logo, guest app shows it",
+      "ok": true,
+      "detail": "tenant.logo = /tenants/csc/logo-2.png",
+      "ms": 7065
+    },
+    {
+      "step": "8 a closed holiday blocks bookings on that day",
+      "ok": true,
+      "detail": "availability on 2026-12-24: 0 windows; direct booking: 409 {\"error\":{\"code\":\"DATE_CLOSED\",\"message\":\"This date is closed and cannot be book",
+      "ms": 9730
+    }
+  ]
+}
