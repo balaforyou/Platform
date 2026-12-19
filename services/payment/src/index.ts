@@ -1210,29 +1210,29 @@ const captureOfflinePaymentAndConfirm = async ({
       ? `cash_${crypto.createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 16)}`
       : `upi_${upiTxnId}`;
 
-  const existing = await prisma.paymentIntent.findFirst({ where: { referenceId: booking.id } });
-
+  // Step 2 race fix: the "is there already an intent for this booking" check and the create are
+  // one critical section per booking (advisory lock held for the transaction), so two
+  // simultaneous recordings with different keys cannot both capture. A unique violation on
+  // gatewayRef (UPI id reuse) still aborts the transaction and is handled below, outside it.
+  let created = false;
   let intent: any;
-  if (existing && existing.gatewayRef === expectedGatewayRef && existing.status === 'captured') {
-    // Same request being retried (same key -> same booking -> same derived ref). Not an error —
-    // fall through to the idempotent confirm and return this intent. Also self-heals a
-    // confirm-failed-after-capture: a retry recovers automatically.
-    intent = existing;
-  } else if (existing && existing.status === 'captured') {
-    reply.status(400);
-    const err = new Error('Payment has already been captured for this booking');
-    (err as any).statusCode = 400;
-    (err as any).code = 'PAYMENT_ALREADY_CAPTURED';
-    throw err;
-  } else if (existing) {
-    reply.status(400);
-    const err = new Error('This booking already has a pending payment intent — resolve it before recording a manual payment');
-    (err as any).statusCode = 400;
-    (err as any).code = 'BOOKING_HAS_PENDING_INTENT';
-    throw err;
-  } else {
-    try {
-      intent = await prisma.paymentIntent.create({
+  try {
+    intent = await prisma.$transaction(async (tx: any) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${booking.id}))`;
+      const existing = await tx.paymentIntent.findFirst({ where: { referenceId: booking.id } });
+      if (existing && existing.gatewayRef === expectedGatewayRef && existing.status === 'captured') {
+        // Same request being retried (same key -> same booking -> same derived ref). Not an error —
+        // fall through to the idempotent confirm. Also self-heals a confirm-failed-after-capture.
+        return existing;
+      }
+      if (existing && existing.status === 'captured') {
+        badRequest(reply, 'Payment has already been captured for this booking', 'PAYMENT_ALREADY_CAPTURED');
+      }
+      if (existing) {
+        badRequest(reply, 'This booking already has a pending payment intent — resolve it before recording a manual payment', 'BOOKING_HAS_PENDING_INTENT');
+      }
+      created = true;
+      return tx.paymentIntent.create({
         data: {
           tenantId: booking.tenantId ?? tenantId,
           userId: booking.userId ?? userId,
@@ -1247,24 +1247,18 @@ const captureOfflinePaymentAndConfirm = async ({
           method,
         },
       });
-    } catch (err: any) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-        const raced = await prisma.paymentIntent.findUnique({ where: { gatewayRef: expectedGatewayRef } });
-        if (!raced) throw err;
-        if (raced.referenceId !== booking.id) {
-          // Cross-booking collision — a reused admin-typed upiTransactionId. NEVER confirm this
-          // booking against another booking's payment proof.
-          reply.status(409);
-          const e = new Error('This UPI transaction ID has already been recorded against a different booking');
-          (e as any).statusCode = 409;
-          (e as any).code = 'UPI_TRANSACTION_ID_ALREADY_USED';
-          throw e;
-        }
-        intent = raced; // genuine same-booking race — safe to continue
-      } else {
-        throw err;
-      }
+    });
+  } catch (err: any) {
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+    created = false;
+    const raced = await prisma.paymentIntent.findUnique({ where: { gatewayRef: expectedGatewayRef } });
+    if (!raced) throw err;
+    if (raced.referenceId !== booking.id) {
+      // Cross-booking collision — a reused admin-typed upiTransactionId. NEVER confirm this
+      // booking against another booking's payment proof.
+      badRequest(reply, 'This UPI transaction ID has already been recorded against a different booking', 'UPI_TRANSACTION_ID_ALREADY_USED', 409);
     }
+    intent = raced; // genuine same-booking race — safe to continue
   }
 
   // HELD -> CONFIRMED via the EXACT internal call the Razorpay webhook makes (:468). Idempotent
@@ -1279,6 +1273,15 @@ const captureOfflinePaymentAndConfirm = async ({
   });
   if (!confirmRes.ok) {
     const errText = await confirmRes.text();
+    // Step 2 race fix: the booking stopped being HELD between the check and the confirm (the
+    // expiry sweep released it). Nothing was confirmed, so the capture THIS call just wrote must
+    // not outlive it: remove it (and free its UPI transaction id) and tell the admin plainly.
+    // A retry's pre-existing intent is left alone.
+    if (created && errText.includes('BOOKING_NOT_HELD')) {
+      await prisma.paymentIntent.delete({ where: { id: intent.id } });
+      server.log.warn(`record-payment: booking ${booking.id} was no longer HELD at confirm; removed intent ${intent.id} (${method}, ${amount} paise)`);
+      badRequest(reply, 'The hold ended before the payment could be recorded, so nothing was recorded. Check the booking and the money received.', 'HOLD_EXPIRED', 409);
+    }
     server.log.error(`F-229 /bookings/manual: confirm failed for booking ${booking.id}, intent ${intent.id} (captured): status ${confirmRes.status}, body ${errText}`);
     reply.status(502);
     const err = new Error(`Booking payment was recorded (intent ${intent.id}) but confirming the booking failed — retry or refund`);

@@ -123,4 +123,66 @@ export const recordPaymentSections: Section<PaymentContext>[] = [
       expect(!(await rows()).some((r) => r.bookingId === id), 'recorded booking still listed as awaiting payment');
     },
   },
+  {
+    name: 'Step 2 race — eight concurrent record-payment calls (different keys) leave exactly one captured intent; the loser is refused, not double-recorded',
+    async run() {
+      const id = await heldBooking(300);
+      const codes = await Promise.all(
+        Array.from({ length: 8 }, (_, i) => record(id, { paymentMethod: 'cash' }, `rp-race-${i}`).then((r) => r.status)),
+      );
+      const captured = await db.paymentIntent.count({ where: { referenceId: id, status: 'captured' } });
+      console.log(`RACE_EVIDENCE concurrent statuses=${JSON.stringify(codes)} capturedIntents=${captured}`);
+      expect(captured === 1, `expected exactly 1 captured intent, found ${captured} (statuses ${codes.join(',')})`);
+      expect(codes.filter((c) => c === 200).length === 1, `expected exactly one 200, got ${codes.join(',')}`);
+      expect((await db.booking.findUnique({ where: { id } }))?.status === 'CONFIRMED', 'booking not confirmed');
+    },
+  },
+  {
+    name: 'Step 2 race — recording at the expiry boundary never leaves a captured intent on a released booking (concurrent sweeps, 24 bookings straddling heldUntil)',
+    async run() {
+      const ids: string[] = [];
+      for (let i = 0; i < 24; i += 1) ids.push(await heldBooking(200));
+      const base = Date.now();
+      await Promise.all(ids.map((id, i) => db.booking.update({ where: { id }, data: { heldUntil: new Date(base + 150 + i * 12) } })));
+      let stop = false;
+      const sweeper = (async () => {
+        while (!stop) {
+          await db.scheduledJob.updateMany({ where: { name: 'held_booking_expiry' }, data: { nextRunAt: new Date(0) } });
+          await fetch(`${slotEngineUrl}/bookings/sweep/tick`, { method: 'POST', headers: { Authorization: `Bearer ${internalKey}` } }).catch(() => null);
+        }
+      })();
+      const results = await Promise.all(ids.map(async (id, i) => {
+        await new Promise((r) => setTimeout(r, 120 + i * 12)); // land right on each booking's own boundary
+        const r = await record(id, { paymentMethod: 'cash' }, `rp-edge-${id}`);
+        return r.status;
+      }));
+      stop = true;
+      await sweeper;
+      const bad: string[] = [];
+      for (let i = 0; i < ids.length; i += 1) {
+        const [bk, intents] = await Promise.all([
+          db.booking.findUnique({ where: { id: ids[i] } }),
+          db.paymentIntent.findMany({ where: { referenceId: ids[i], status: 'captured' } }),
+        ]);
+        if (intents.length > 1) bad.push(`${i}: ${intents.length} captured intents`);
+        if (intents.length === 1 && bk?.status !== 'CONFIRMED') bad.push(`${i}: captured intent on a ${bk?.status} booking (record returned ${results[i]})`);
+        if (bk?.status === 'CONFIRMED' && results[i] !== 200) bad.push(`${i}: CONFIRMED but record returned ${results[i]}`);
+        if (results[i] === 200 && bk?.status !== 'CONFIRMED') bad.push(`${i}: record returned 200 but booking is ${bk?.status}`);
+      }
+      console.log(`RACE_EVIDENCE boundary statuses=${JSON.stringify(results)} violations=${bad.length}`);
+      expect(bad.length === 0, `boundary violations: ${bad.join('; ')}`);
+    },
+  },
+  {
+    name: 'Step 2 race — confirm refuses a booking that is no longer HELD with BOOKING_NOT_HELD and never flips a released booking back to CONFIRMED',
+    async run() {
+      const id = await heldBooking(200);
+      await db.paymentIntent.create({ data: { tenantId: TENANT_ID, userId: USER_ID, amount: 20000, purpose: 'guest_booking', referenceId: id, status: 'captured', gatewayRef: `cash_race_${id}` } });
+      await db.booking.update({ where: { id }, data: { status: 'RELEASED_NO_SHOW', releaseReason: 'HOLD_EXPIRED' } });
+      const res = await fetch(`${slotEngineUrl}/bookings/${id}/confirm`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${internalKey}` }, body: '{}' });
+      const body = JSON.stringify(await res.json());
+      expect(res.status === 400 && body.includes('BOOKING_NOT_HELD'), `confirm on a released booking: ${res.status} ${body}`);
+      expect((await db.booking.findUnique({ where: { id } }))?.status === 'RELEASED_NO_SHOW', 'a released booking was flipped back');
+    },
+  },
 ];
