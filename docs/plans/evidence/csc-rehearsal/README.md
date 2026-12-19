@@ -3,7 +3,7 @@
 Full demo walkthrough on the seeded Coimbatore Sports Club tenant (`csc`), run on `main` at `6dc5055`
 (after #162, #164, #166 and #167 merged), in real Chromium against the real services and a real
 Postgres. **11 of 11 steps passed** on the final run (`results.json`, screenshots in `screens/`).
-Local scratch stack only; no server work. The database is named `badminton_db_demo`, which is the
+Local scratch stack only; no server work. Caddy was not available in the sandbox, so the run used a throwaway routing proxy that copied the Caddyfile's `/api/<service>` rules; it is not committed. The database is named `badminton_db_demo`, which is the
 name the seed script's guard requires.
 
 | Step | What it does | Read-back |
@@ -23,7 +23,7 @@ name the seed script's guard requires.
 export DATABASE_URL='postgresql://<user>@localhost:5432/badminton_db_demo?schema=public'   # name must end _demo
 export INTERNAL_SERVICE_KEY=ci-internal-service-key
 pnpm install && pnpm -r run build && (cd packages/database && npx prisma migrate deploy)
-docs/plans/evidence/csc-rehearsal/start-stack.sh        # services, both Vite apps, :8080 stand-in for Caddy
+docs/plans/evidence/csc-rehearsal/start-stack.sh        # services and both Vite apps; :8080 needs Caddy (see the script's note)
 node scripts/provision-tenant.mjs --config scripts/tenants/csc.json
 node scripts/seed-demo-bookings.mjs
 node docs/plans/evidence/csc-rehearsal/walkthrough.mjs  # CHROMIUM_PATH=... if not /opt/pw-browsers/chromium

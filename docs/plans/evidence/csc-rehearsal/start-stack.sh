@@ -14,6 +14,8 @@ start identity-auth PORT=3002 TENANT_SERVICE_URL=http://localhost:3003 ADMIN_DEV
 start payment PORT=3004 SLOT_ENGINE_URL=http://localhost:3001 RAZORPAY_KEY_ID=rzp_test_dev RAZORPAY_KEY_SECRET=dev RAZORPAY_WEBHOOK_SECRET=dev
 (cd apps/admin-v2 && ADMIN_DEV_LOGIN=true pnpm exec vite --host localhost --port 5175 --strictPort >"$LOGS/admin-v2.log" 2>&1 & echo $! >>"$LOGS/pids")
 (cd apps/guest-member-pwa && pnpm exec vite --host 127.0.0.1 --port 5173 --strictPort >"$LOGS/guest.log" 2>&1 & echo $! >>"$LOGS/pids")
-node docs/plans/evidence/csc-rehearsal/proxy.mjs >"$LOGS/proxy.log" 2>&1 & echo $! >>"$LOGS/pids"
+# :8080 must route /api/<service>/* to the service ports and everything else to :5173, exactly as the
+# repo's Caddyfile does. Use Caddy (`caddy run --config Caddyfile.dev` with the upstreams on 127.0.0.1)
+# or the repo's docker-compose.dev.yml; the walkthrough's guest steps talk to http://localhost:8080.
 for p in 3001 3002 3003 3004; do for i in $(seq 1 60); do curl -fs "http://localhost:$p/health" >/dev/null && break; sleep 0.5; done; done
 echo "stack up; pids in $LOGS/pids (kill them with: xargs kill < $LOGS/pids)"
