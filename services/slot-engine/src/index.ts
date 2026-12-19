@@ -2449,6 +2449,53 @@ server.post('/resource-pools/:id/resources', async (request, reply) => {
   return resource;
 });
 
+// Step 3 (demo tenant): rename a court. Create was the only write before this; a Resource's
+// name is display-only (bookings reference resourceId), so a rename never touches booking data.
+// Same gates as the create route above: internal-or-admin, GUEST_BOOKING (write), pool scope.
+// Name is trimmed, 1-60 chars, unique within the pool case-insensitively (409 RESOURCE_NAME_TAKEN;
+// the @@unique([resourcePoolId, name]) P2002 maps to the same code for exact-case races).
+server.patch('/resource-pools/:id/resources/:resourceId', async (request, reply) => {
+  const auth = await getInternalOrAdminAuth(request, reply);
+  await requireModuleEntitlement(auth, TenantModule.GUEST_BOOKING, reply, { write: true });
+  const { id, resourceId } = request.params as any;
+  const pool = await requirePoolScope(auth, id, reply);
+
+  const rawName = (request.body as any)?.name;
+  const name = typeof rawName === 'string' ? rawName.trim() : '';
+  if (name.length < 1 || name.length > 60) {
+    reply.status(400);
+    const err = new Error('name is required and must be 1-60 characters');
+    (err as any).statusCode = 400;
+    (err as any).code = 'BAD_REQUEST';
+    throw err;
+  }
+
+  const target = pool.resources.find((r) => r.id === resourceId);
+  if (!target) {
+    reply.status(404);
+    const err = new Error('Resource not found in this pool');
+    (err as any).statusCode = 404;
+    (err as any).code = 'NOT_FOUND';
+    throw err;
+  }
+  const taken = pool.resources.some((r) => r.id !== resourceId && r.name.toLowerCase() === name.toLowerCase());
+  const nameTaken = () => {
+    reply.status(409);
+    const err = new Error('Another court in this pool already has that name');
+    (err as any).statusCode = 409;
+    (err as any).code = 'RESOURCE_NAME_TAKEN';
+    return err;
+  };
+  if (taken) throw nameTaken();
+
+  try {
+    return await prisma.resource.update({ where: { id: resourceId }, data: { name } });
+  } catch (e: any) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw nameTaken();
+    throw e;
+  }
+});
+
 // F-225: which of a pool's courts a walk-in guest booking may be assigned. Whole-pool replace —
 // the body's `authorizedResourceIds` become guestBookable:true, every other court in the pool
 // guestBookable:false. Owner-only (verifyTenantOwnerOrInternal's slot-engine equivalent) +

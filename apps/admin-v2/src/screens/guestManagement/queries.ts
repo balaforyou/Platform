@@ -406,6 +406,25 @@ export function useSaveGuestCourts(branchId?: string) {
 }
 
 /**
+ * Step 3 — rename one court (`PATCH /slot-engine/resource-pools/:id/resources/:resourceId`).
+ * Admin-gated + GUEST_BOOKING write-gated server-side; a rename never touches booking data.
+ * Invalidates the branch's pools query so every court label refreshes.
+ */
+export function useRenameCourt(branchId?: string) {
+  const api = useAdminApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ poolId, resourceId, name }: { poolId: string; resourceId: string; name: string }) =>
+      api.patch(`/slot-engine/resource-pools/${poolId}/resources/${resourceId}`, { name }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: courtGroupsKeys.pools(branchId) });
+      // Inventory grid, ledger and dashboard embed court names.
+      qc.invalidateQueries({ queryKey: ['guest-occupancy-dashboard'] });
+    },
+  });
+}
+
+/**
  * F-220 §3.3 — save the tiered guest cancellation/refund policy. Writes
  * `PUT /slot-engine/resource-pools/:id/booking-rule` (upsert keyed on the pool) with a
  * `cancellationPolicyJson` of exactly three tiers. Fanned out per pool, same shape as

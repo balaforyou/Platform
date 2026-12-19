@@ -28,6 +28,7 @@ import { groupRenewalSections } from './group-renewal.regression';
 import { groupTenantScopingSections } from './group-tenant-scoping.regression';
 import { f044Phase2SchedulerSections } from './f044-phase2-scheduler.regression';
 import { pooledCourtPlacementSections } from './pooled-court-placement.regression';
+import { resourceRenameSections } from './resource-rename.regression';
 import { closedDateSections } from './closed-date.regression';
 
 async function main() {
@@ -76,6 +77,7 @@ async function main() {
         ...groupTenantScopingSections,
         ...f044Phase2SchedulerSections,
         ...pooledCourtPlacementSections,
+        ...resourceRenameSections,
         ...closedDateSections,
       ],
       context,
