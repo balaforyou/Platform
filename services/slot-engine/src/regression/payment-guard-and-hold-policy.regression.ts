@@ -129,6 +129,33 @@ export const paymentGuardAndHoldPolicySections: Section<SlotEngineContext>[] = [
   },
 
   {
+    name: 'Step 1 (R2): a slot starting in 2 minutes is held for the 5-minute floor through the real route, under both policies',
+    async run() {
+      const poolRes = await fetch(`${baseUrl}/resource-pools`, {
+        method: 'POST', headers: authJson,
+        body: JSON.stringify({ tenantId: TENANT_ID, branchId: BRANCH_ID, allocationMode: 'POOLED', capacity: 4, name: `Step1 NearStart ${Date.now()}-${crypto.randomBytes(4).toString('hex')}` }),
+      });
+      const pool = ((await poolRes.json()) as any).data;
+      await fetch(`${baseUrl}/booking-rules`, { method: 'POST', headers: authJson, body: JSON.stringify({ resourcePoolId: pool.id, cancellationPolicyJson: POLICY }) });
+      try {
+        for (const [policy, user] of [['MINUTES_30', 'step1-near-30'], ['UNTIL_SLOT_START', 'step1-near-start']] as const) {
+          await db.tenant.update({ where: { id: TENANT_ID }, data: { holdPolicy: policy } });
+          const start = new Date(Date.now() + 2 * 60 * 1000);
+          // A window starting in 2 minutes. Created directly: the window API may refuse near-past times.
+          const win = await db.availabilityWindow.create({ data: { resourcePoolId: pool.id, startTime: start, endTime: new Date(start.getTime() + 3600000), capacity: 4 } });
+          const booking = await guestHold(user, pool.id, win.id);
+          const row = await db.booking.findUniqueOrThrow({ where: { id: booking.id } });
+          const ttl = row.heldUntil.getTime() - row.heldAt.getTime();
+          console.log('STEP1_EVIDENCE near_start_floor', JSON.stringify({ policy, ttlMinutes: ttl / 60000 }));
+          if (Math.abs(ttl - MIN_HOLD_MS) > 2000) throw new Error(`${policy}: expected the 5-minute floor for a slot starting in 2 minutes, got ${ttl / 60000} minutes`);
+        }
+      } finally {
+        await db.tenant.update({ where: { id: TENANT_ID }, data: { holdPolicy: 'MINUTES_30' } });
+      }
+    },
+  },
+
+  {
     name: 'Step 1 (R2): computeHeldUntil clamps a near-start slot to a 5-minute floor and never outlives the slot otherwise',
     async run() {
       const now = new Date('2026-12-21T10:00:00.000Z');

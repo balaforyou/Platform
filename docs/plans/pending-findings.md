@@ -2759,3 +2759,10 @@ Surfaced: Claude Code, 19 Dec 2026, Day 0 evidence on a local scratch database.
 Description: `/member/today-assignment` (and confirm/decline), `/member/calendar` and `GET /branches/:id/member-attendance` carry no MEMBER_MANAGEMENT check although the group and assignment routes do.
 Confirmed-ID: F-354
 Confirmed: assigned by Chief 19 Dec 2026, logged 19 Dec 2026
+
+### payment-routes-set-reply-status-then-bare-throw-answer-500
+Batch: admin demo pivot Step 1, 19 Dec 2026
+Surfaced: Claude Code, 19 Dec 2026, testing the F-350 gate for PR #155.
+Description: payment-service routes that call `reply.status(n)` and then throw an `Error` with no `statusCode` answer 500 (observed on the old simulate-capture production gate and on its no-intent branch); the rest of the 77 `reply.status(` sites are not audited.
+Confirmed-ID: F-355
+Confirmed: assigned by Chief 19 Dec 2026, logged 19 Dec 2026

@@ -87,3 +87,13 @@ Code: revert the PR (guard, flag, hold helper). DB: down-migration drops the two
 Conditions: time-box the test-caller fixes to one working day, report back if over; new branch, merge `main` in (never rebase); local only, no server, no merge or promote; Sonar items parked until Step 1 is done. Before any CLOSED-override work, read how far ahead windows are generated and report it; that work gets its own plan.
 
 Changes to section 2 that follow from the rulings: 2.1 drops the "alternative: derive from `prepaymentRequired`" option and the open question on relabelling (answered by `releaseReason`); the `held_booking_expiry` job (`slot-engine/src/index.ts` ~6844) sets `releaseReason = 'HOLD_EXPIRED'` when it moves HELD to `RELEASED_NO_SHOW`; the migration adds `Tenant.paymentMode`, `Tenant.holdPolicy` and `Booking.releaseReason` together; rollback drops all three columns.
+
+## 5. Dated deviation: 5-minute floor on holds (19 Dec 2026, accepted by Chief 19 Dec 2026)
+
+Section 2.1 said the hold would be "now + 30 minutes, or the first window's start time (never later than slot start; clamp to slot start if the slot starts sooner than 30 minutes)". The implementation (`services/slot-engine/src/holdPolicy.ts`) adds a **5-minute floor**: a hold never ends sooner than 5 minutes from now, so a guest booking a slot that starts in two minutes still has time to pay. This equals the old fixed TTL for that case, so nothing is worse off than before. Chief accepted the deviation on 19 Dec 2026.
+
+Test coverage for a slot starting in under 5 minutes: `Step 1 (R2): computeHeldUntil clamps a near-start slot to a 5-minute floor...` (pure cases: slot in 2 minutes and an already-started slot, for both policies) and `Step 1 (R2): a slot starting in 2 minutes is held for the 5-minute floor through the real route` (guest `POST /bookings` on a window starting 2 minutes from now, for both policies), both in `services/slot-engine/src/regression/payment-guard-and-hold-policy.regression.ts`.
+
+## 6. Related findings logged during Step 1
+
+F-352 to F-354 (Day 0), F-355 (payment routes that set a status and then throw a bare `Error` answer 500; found while testing the F-350 gate; not audited, not fixed).

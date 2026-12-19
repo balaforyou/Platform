@@ -20,6 +20,8 @@ export function PaymentAndHolds({ isOwner }: { isOwner: boolean }) {
   const save = useSaveHoldPolicy();
   const [error, setError] = useState<string | null>(null);
   const current: HoldPolicy = settings.data?.holdPolicy ?? 'MINUTES_30';
+  // Show the choice immediately while the save is in flight; it reverts if the save fails.
+  const shown: HoldPolicy = save.isPending && save.variables ? save.variables : current;
 
   const choose = (value: HoldPolicy) => {
     if (!isOwner || value === current) return;
@@ -63,7 +65,7 @@ export function PaymentAndHolds({ isOwner }: { isOwner: boolean }) {
             <input
               type="radio"
               name="holdPolicy"
-              checked={current === o.value}
+              checked={shown === o.value}
               disabled={!isOwner || settings.isLoading || save.isPending}
               onChange={() => choose(o.value)}
               aria-label={o.label}

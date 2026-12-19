@@ -1,0 +1,58 @@
+{
+  "steps": [
+    {
+      "k": "hold_created",
+      "v": {
+        "status": 201,
+        "ttlMinutes": 30
+      }
+    },
+    {
+      "k": "released_by_expiry_job",
+      "v": {
+        "status": "RELEASED_NO_SHOW",
+        "releaseReason": "HOLD_EXPIRED"
+      }
+    },
+    {
+      "k": "online_radio_disabled",
+      "v": {
+        "disabled": true,
+        "checked": false
+      }
+    },
+    {
+      "k": "coming_soon_badge_visible",
+      "v": {
+        "visible": true
+      }
+    },
+    {
+      "k": "hold_policy_before",
+      "v": {
+        "m30": true,
+        "until": false
+      }
+    },
+    {
+      "k": "db_after_save",
+      "v": {
+        "holdPolicy": "UNTIL_SLOT_START",
+        "paymentMode": "OFFLINE"
+      }
+    },
+    {
+      "k": "hold_policy_after_reload",
+      "v": {
+        "m30": false,
+        "until": true
+      }
+    },
+    {
+      "k": "ledger_hold_expired_visible",
+      "v": {
+        "visible": true
+      }
+    }
+  ]
+}
