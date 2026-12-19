@@ -1,3 +1,4 @@
+import { logoUrlError } from './logoUrl';
 import { randomUUID } from 'node:crypto';
 import fastify from 'fastify';
 import fastifyJwt from '@fastify/jwt';
@@ -145,6 +146,20 @@ server.patch('/tenants/:id', async (request, reply) => {
     throw err;
   }
 
+  // Step 3: logo is validated on write (https URL or a site-relative path). null/'' clears it.
+  let logoValue: string | null | undefined = logo;
+  if (logo === '') logoValue = null;
+  if (logoValue !== undefined && logoValue !== null) {
+    const logoProblem = logoUrlError(logoValue);
+    if (logoProblem) {
+      reply.status(400);
+      const err = new Error(logoProblem);
+      (err as any).statusCode = 400;
+      (err as any).code = 'INVALID_LOGO';
+      throw err;
+    }
+  }
+
   // F-133 §5: tenant-wide member batch pricing defaults -- same shape/validation posture as
   // the existing nullable-Decimal fields above, own array skipped-when-undefined pattern so an
   // unrelated PATCH (e.g. branding only) never clobbers a value it didn't send.
@@ -165,7 +180,7 @@ server.patch('/tenants/:id', async (request, reply) => {
     where: { id },
     data: {
       name,
-      logo,
+      logo: logoValue,
       themeColor,
       appName,
       plan,
