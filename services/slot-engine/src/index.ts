@@ -2650,6 +2650,7 @@ server.get('/resource-pools/:id/guest-ledger', async (request, reply) => {
       bookingId: b.id,
       status: b.status,
       releaseReason: b.releaseReason ?? null, // 'HOLD_EXPIRED' only from held_booking_expiry
+      heldUntil: b.heldUntil, // Step 2: the pay-at-venue deadline for the "Awaiting payment" view
       date: b.window.startTime,
       windowStart: b.window.startTime,
       windowEnd: b.window.endTime,
@@ -5134,7 +5135,10 @@ server.post('/bookings/:id/confirm', async (request, reply) => {
 
   if (booking.status !== BookingStatus.HELD) {
     reply.status(400);
-    throw new Error('Only held bookings can be confirmed');
+    const err = new Error('Only held bookings can be confirmed');
+    (err as any).statusCode = 400;
+    (err as any).code = 'BOOKING_NOT_HELD';
+    throw err;
   }
 
   // F-351 (demo pivot Step 1, R2): no captured payment, no confirmation. Every real caller already
@@ -5154,19 +5158,32 @@ server.post('/bookings/:id/confirm', async (request, reply) => {
     throw err;
   }
 
+  // Step 2 race fix: the HELD check above is a separate read, so the transition itself is
+  // conditional on the row still being HELD. Without it, the 60-second expiry sweep releasing the
+  // booking between that read and this write was silently overwritten back to CONFIRMED on a slot
+  // that had already been freed. A lost race now returns BOOKING_NOT_HELD (400) and changes nothing.
   const updated = await prisma.$transaction(async (tx: any) => {
-    const result = await tx.booking.update({
-      where: { id },
+    const moved = await tx.booking.updateMany({
+      where: { id, status: BookingStatus.HELD },
       data: { status: BookingStatus.CONFIRMED },
-      include: { window: true, resourcePool: true },
     });
+    if (moved.count === 0) return null;
     // F-183: cascade the identical transition to every child, atomically with the parent.
     await tx.booking.updateMany({
       where: { parentBookingId: id },
       data: { status: BookingStatus.CONFIRMED },
     });
-    return result;
+    return tx.booking.findUnique({ where: { id }, include: { window: true, resourcePool: true } });
   });
+  if (!updated) {
+    const current = await prisma.booking.findUnique({ where: { id } });
+    if (current?.status === BookingStatus.CONFIRMED) return current; // a concurrent confirm won: still idempotent
+    reply.status(400);
+    const err = new Error('Only held bookings can be confirmed');
+    (err as any).statusCode = 400;
+    (err as any).code = 'BOOKING_NOT_HELD';
+    throw err;
+  }
 
   // F-321: fire the payment-confirmed notification. Only ever reached via the real
   // transaction above -- the idempotent early-return for an already-CONFIRMED booking

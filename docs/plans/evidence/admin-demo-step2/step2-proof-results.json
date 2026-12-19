@@ -1,0 +1,91 @@
+{
+  "steps": [
+    {
+      "k": "tenant_defaults",
+      "v": {
+        "paymentMode": "OFFLINE",
+        "holdPolicy": "MINUTES_30"
+      }
+    },
+    {
+      "k": "held_bookings",
+      "v": [
+        {
+          "status": "HELD",
+          "minutes": 30
+        },
+        {
+          "status": "HELD",
+          "minutes": 30
+        },
+        {
+          "status": "HELD",
+          "minutes": 30
+        },
+        {
+          "status": "HELD",
+          "minutes": 30
+        }
+      ]
+    },
+    {
+      "k": "guest_panel",
+      "v": {
+        "text": "Pay at the venue Hold this slot now and pay ₹300 at the venue. Pay within 30 minutes (by 06:15 AM) or the slot is released. Cancel this booking",
+        "onlinePayButtonPresent": 0,
+        "simulateButtonPresent": 0
+      }
+    },
+    {
+      "k": "guest_hold_pressed",
+      "v": {
+        "status": "HELD",
+        "termsAcceptedAt": true,
+        "paymentIntents": 0
+      }
+    },
+    {
+      "k": "guest_cancel",
+      "v": {
+        "status": "CANCELLED"
+      }
+    },
+    {
+      "k": "awaiting_rows",
+      "v": {
+        "buttons": 3,
+        "hasDeadline": 3
+      }
+    },
+    {
+      "k": "cash_recorded",
+      "v": {
+        "booking": "CONFIRMED",
+        "intent": {
+          "status": "captured",
+          "amount": 30000,
+          "method": "cash",
+          "recordedByIsOwner": true,
+          "recordedAtSet": true,
+          "gatewayRefPrefix": "cash_"
+        }
+      }
+    },
+    {
+      "k": "upi_recorded",
+      "v": {
+        "booking": "CONFIRMED",
+        "method": "upi_qr",
+        "gatewayRef": "upi_PROOF-TXN-1797659101625"
+      }
+    },
+    {
+      "k": "duplicate_upi",
+      "v": {
+        "booking": "HELD",
+        "intents": 0,
+        "dialogStillOpen": true
+      }
+    }
+  ]
+}

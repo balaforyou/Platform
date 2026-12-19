@@ -27,3 +27,13 @@ describe('resolveConfirmedRedirect', () => {
     expect(resolveConfirmedRedirect('abc123', 'PENDING')).toBeNull();
   });
 });
+
+import { describeHold } from './bookingPayLogic';
+describe('describeHold (Step 2)', () => {
+  const now = Date.parse('2026-12-20T10:00:00Z');
+  it('reads "until start" when the hold reaches the slot start, else minutes left', () => {
+    expect(describeHold('2026-12-20T18:00:00Z', '2026-12-20T18:00:00Z', now)).toEqual({ kind: 'until_start' });
+    expect(describeHold('2026-12-20T10:30:00Z', '2026-12-20T18:00:00Z', now)).toEqual({ kind: 'minutes', minutes: 30 });
+    expect(describeHold(null, null, now)).toEqual({ kind: 'unknown' });
+  });
+});

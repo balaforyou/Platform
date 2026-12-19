@@ -645,6 +645,12 @@ model PaymentIntent {
   referenceId String // bookingId or subscriptionId
   status      String // pending | captured | failed | expired
   gatewayRef  String   @unique
+  // Step 2 (pay-at-venue): who recorded an offline payment, when, and how. All nullable, no
+  // backfill -- rows created before this (and online/gateway rows) stay null; the Cash/UPI
+  // distinction for those remains in the gatewayRef prefix.
+  recordedByUserId String?
+  recordedAt       DateTime?
+  method           String? // cash | upi_qr
   refunds     Refund[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

@@ -1071,15 +1071,7 @@ server.post('/payment-links', async (request, reply) => {
 // INTERNAL_SERVICE_KEY to the client.
 server.post('/payment-links/negotiated', async (request, reply) => {
   const decoded = await requirePaymentLinkAdmin(request, reply);
-
-  const idempotencyKey = request.headers['idempotency-key'] as string | undefined;
-  if (!idempotencyKey) {
-    reply.status(400);
-    const err = new Error('Idempotency-Key header is required');
-    (err as any).statusCode = 400;
-    (err as any).code = 'BAD_REQUEST';
-    throw err;
-  }
+  const idempotencyKey = requireIdempotencyKey(request, reply);
 
   const {
     tenantId,
@@ -1155,6 +1147,163 @@ server.post('/payment-links/negotiated', async (request, reply) => {
 const MANUAL_PAYMENT_METHODS = ['cash', 'razorpay_link', 'upi_qr'] as const;
 type ManualPaymentMethod = (typeof MANUAL_PAYMENT_METHODS)[number];
 
+// Small guards shared by POST /bookings/manual and POST /bookings/:id/record-payment.
+const badRequest = (reply: any, message: string, code = 'BAD_REQUEST', status = 400): never => {
+  reply.status(status);
+  const err = new Error(message);
+  (err as any).statusCode = status;
+  (err as any).code = code;
+  throw err;
+};
+
+const requireIdempotencyKey = (request: any, reply: any): string => {
+  const key = request.headers['idempotency-key'] as string | undefined;
+  if (!key) badRequest(reply, 'Idempotency-Key header is required');
+  return key as string;
+};
+
+// The UPI transaction id is mandatory for upi_qr and ignored for cash.
+const readUpiTxnId = (method: string, raw: unknown, reply: any): string => {
+  const txn = typeof raw === 'string' ? raw.trim() : '';
+  if (method === 'upi_qr' && txn.length === 0) {
+    badRequest(reply, 'upiTransactionId is required for paymentMethod upi_qr', 'UPI_TRANSACTION_ID_REQUIRED');
+  }
+  return txn;
+};
+
+// An admin JWT must be the owner or the manager scoped to THIS branch. Internal-key callers
+// (decoded === null) skip it.
+const requireBranchAdmin = (decoded: any, branchId: string, reply: any): void => {
+  if (!decoded) return;
+  const roles: string[] = decoded.roles ?? [];
+  if (!(roles.includes('owner') || roles.includes(`branch_manager:${branchId}`))) {
+    badRequest(reply, 'Forbidden: Not authorized for this branch', 'FORBIDDEN', 403);
+  }
+};
+
+// Shared by POST /bookings/manual and POST /bookings/:id/record-payment (Step 2): write the
+// already-captured cash / UPI intent for a HELD booking (UPI transaction-id de-duplication via
+// the unique gatewayRef), then confirm through slot-engine's guarded confirm route.
+const captureOfflinePaymentAndConfirm = async ({
+  booking,
+  tenantId,
+  userId,
+  amount,
+  method,
+  upiTxnId,
+  idempotencyKey,
+  recordedByUserId,
+  reply,
+}: {
+  booking: any;
+  tenantId: string;
+  userId: string;
+  amount: number;
+  method: ManualPaymentMethod;
+  upiTxnId: string;
+  idempotencyKey: string;
+  recordedByUserId: string | null;
+  reply: any;
+}) => {
+  const expectedGatewayRef =
+    method === 'cash'
+      ? `cash_${crypto.createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 16)}`
+      : `upi_${upiTxnId}`;
+
+  // Step 2 race fix: the "is there already an intent for this booking" check and the create are
+  // one critical section per booking (advisory lock held for the transaction), so two
+  // simultaneous recordings with different keys cannot both capture. A unique violation on
+  // gatewayRef (UPI id reuse) still aborts the transaction and is handled below, outside it.
+  let created = false;
+  let intent: any;
+  try {
+    intent = await prisma.$transaction(async (tx: any) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${booking.id}))`;
+      const existing = await tx.paymentIntent.findFirst({ where: { referenceId: booking.id } });
+      if (existing && existing.gatewayRef === expectedGatewayRef && existing.status === 'captured') {
+        // Same request being retried (same key -> same booking -> same derived ref). Not an error —
+        // fall through to the idempotent confirm. Also self-heals a confirm-failed-after-capture.
+        return existing;
+      }
+      if (existing && existing.status === 'captured') {
+        badRequest(reply, 'Payment has already been captured for this booking', 'PAYMENT_ALREADY_CAPTURED');
+      }
+      if (existing) {
+        badRequest(reply, 'This booking already has a pending payment intent — resolve it before recording a manual payment', 'BOOKING_HAS_PENDING_INTENT');
+      }
+      created = true;
+      return tx.paymentIntent.create({
+        data: {
+          tenantId: booking.tenantId ?? tenantId,
+          userId: booking.userId ?? userId,
+          amount,
+          purpose: 'guest_booking',
+          referenceId: booking.id,
+          status: 'captured', // directly — no webhook will ever fire for cash / UPI-QR (precedent: autopay subscription.charged)
+          gatewayRef: expectedGatewayRef,
+          // Step 2: who/when/how (nullable columns; null recorder = internal-key caller)
+          recordedByUserId,
+          recordedAt: new Date(),
+          method,
+        },
+      });
+    });
+  } catch (err: any) {
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+    created = false;
+    const raced = await prisma.paymentIntent.findUnique({ where: { gatewayRef: expectedGatewayRef } });
+    if (!raced) throw err;
+    if (raced.referenceId !== booking.id) {
+      // Cross-booking collision — a reused admin-typed upiTransactionId. NEVER confirm this
+      // booking against another booking's payment proof.
+      badRequest(reply, 'This UPI transaction ID has already been recorded against a different booking', 'UPI_TRANSACTION_ID_ALREADY_USED', 409);
+    }
+    intent = raced; // genuine same-booking race — safe to continue
+  }
+
+  // HELD -> CONFIRMED via the EXACT internal call the Razorpay webhook makes (:468). Idempotent
+  // if the booking is already CONFIRMED (a retry); rejects a non-HELD booking; cascades to
+  // F-183 child bookings atomically — all of that belongs to that route, not here.
+  const internalKey = process.env.INTERNAL_SERVICE_KEY || 'test-service-key';
+  const slotEngineUrl = process.env.SLOT_ENGINE_URL || 'http://localhost:3001';
+  const confirmRes = await fetch(`${slotEngineUrl}/bookings/${booking.id}/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${internalKey}` },
+    body: JSON.stringify({}),
+  });
+  if (!confirmRes.ok) {
+    const errText = await confirmRes.text();
+    // Step 2 race fix: the booking stopped being HELD between the check and the confirm (the
+    // expiry sweep released it). Nothing was confirmed, so the capture THIS call just wrote must
+    // not outlive it: remove it (and free its UPI transaction id) and tell the admin plainly.
+    // A retry's pre-existing intent is left alone.
+    if (created && errText.includes('BOOKING_NOT_HELD')) {
+      await prisma.paymentIntent.delete({ where: { id: intent.id } });
+      server.log.warn(`record-payment: booking ${booking.id} was no longer HELD at confirm; removed intent ${intent.id} (${method}, ${amount} paise)`);
+      badRequest(reply, 'The hold ended before the payment could be recorded, so nothing was recorded. Check the booking and the money received.', 'HOLD_EXPIRED', 409);
+    }
+    server.log.error(`F-229 /bookings/manual: confirm failed for booking ${booking.id}, intent ${intent.id} (captured): status ${confirmRes.status}, body ${errText}`);
+    reply.status(502);
+    const err = new Error(`Booking payment was recorded (intent ${intent.id}) but confirming the booking failed — retry or refund`);
+    (err as any).statusCode = 502;
+    (err as any).code = 'BOOKING_CONFIRM_FAILED';
+    throw err;
+  }
+  const confirmBody = await confirmRes.json() as any;
+  const confirmed = confirmBody.data ?? confirmBody;
+
+  return {
+    booking: confirmed,
+    payment: {
+      intentId: intent.id,
+      status: intent.status,
+      amount: intent.amount,
+      gatewayRef: intent.gatewayRef,
+      method,
+    },
+  };
+};
+
 server.post('/bookings/manual', async (request, reply) => {
   const decoded = await requirePaymentLinkAdmin(request, reply);
 
@@ -1202,29 +1351,10 @@ server.post('/bookings/manual', async (request, reply) => {
   }
   const method: ManualPaymentMethod = paymentMethod;
 
-  const upiTxnId = typeof upiTransactionId === 'string' ? upiTransactionId.trim() : '';
-  if (method === 'upi_qr' && upiTxnId.length === 0) {
-    reply.status(400);
-    const err = new Error('upiTransactionId is required for paymentMethod upi_qr');
-    (err as any).statusCode = 400;
-    (err as any).code = 'UPI_TRANSACTION_ID_REQUIRED';
-    throw err;
-  }
+  const upiTxnId = readUpiTxnId(method, upiTransactionId, reply);
 
-  // Same per-branch role check as /payment-links/negotiated (:989) — an admin JWT must be the
-  // owner or the manager scoped to THIS branch. Internal-key callers (decoded === null) skip it.
-  if (decoded) {
-    const roles: string[] = decoded.roles ?? [];
-    const isOwner = roles.includes('owner');
-    const isScopedManager = roles.includes(`branch_manager:${branchId}`);
-    if (!isOwner && !isScopedManager) {
-      reply.status(403);
-      const err = new Error('Forbidden: Not authorized for this branch');
-      (err as any).statusCode = 403;
-      (err as any).code = 'FORBIDDEN';
-      throw err;
-    }
-  }
+  // Same per-branch role check as /payment-links/negotiated (:989).
+  requireBranchAdmin(decoded, branchId, reply);
 
   // F-276: real-time re-verification, never a client-trusted flag. `/bookings/negotiated` below
   // has no awareness of member-slot collisions at all (by design, see its own file-level comment
@@ -1281,97 +1411,74 @@ server.post('/bookings/manual', async (request, reply) => {
   const booking = await createHeldNegotiatedBooking(bookingFields, idempotencyKey, reply);
 
   const amount = Math.round(Number(negotiatedPrice) * 100); // rupees(Decimal) -> paise(Int), verbatim from createPaymentLinkForHeldBooking
-  const expectedGatewayRef =
-    method === 'cash'
-      ? `cash_${crypto.createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 16)}`
-      : `upi_${upiTxnId}`;
-
-  const existing = await prisma.paymentIntent.findFirst({ where: { referenceId: booking.id } });
-
-  let intent: any;
-  if (existing && existing.gatewayRef === expectedGatewayRef && existing.status === 'captured') {
-    // Same request being retried (same key -> same booking -> same derived ref). Not an error —
-    // fall through to the idempotent confirm and return this intent. Also self-heals a
-    // confirm-failed-after-capture: a retry recovers automatically.
-    intent = existing;
-  } else if (existing && existing.status === 'captured') {
-    reply.status(400);
-    const err = new Error('Payment has already been captured for this booking');
-    (err as any).statusCode = 400;
-    (err as any).code = 'PAYMENT_ALREADY_CAPTURED';
-    throw err;
-  } else if (existing) {
-    reply.status(400);
-    const err = new Error('This booking already has a pending payment intent — resolve it before recording a manual payment');
-    (err as any).statusCode = 400;
-    (err as any).code = 'BOOKING_HAS_PENDING_INTENT';
-    throw err;
-  } else {
-    try {
-      intent = await prisma.paymentIntent.create({
-        data: {
-          tenantId: booking.tenantId ?? tenantId,
-          userId: booking.userId ?? userId,
-          amount,
-          purpose: 'guest_booking',
-          referenceId: booking.id,
-          status: 'captured', // directly — no webhook will ever fire for cash / UPI-QR (precedent: autopay subscription.charged)
-          gatewayRef: expectedGatewayRef,
-        },
-      });
-    } catch (err: any) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-        const raced = await prisma.paymentIntent.findUnique({ where: { gatewayRef: expectedGatewayRef } });
-        if (!raced) throw err;
-        if (raced.referenceId !== booking.id) {
-          // Cross-booking collision — a reused admin-typed upiTransactionId. NEVER confirm this
-          // booking against another booking's payment proof.
-          reply.status(409);
-          const e = new Error('This UPI transaction ID has already been recorded against a different booking');
-          (e as any).statusCode = 409;
-          (e as any).code = 'UPI_TRANSACTION_ID_ALREADY_USED';
-          throw e;
-        }
-        intent = raced; // genuine same-booking race — safe to continue
-      } else {
-        throw err;
-      }
-    }
-  }
-
-  // HELD -> CONFIRMED via the EXACT internal call the Razorpay webhook makes (:468). Idempotent
-  // if the booking is already CONFIRMED (a retry); rejects a non-HELD booking; cascades to
-  // F-183 child bookings atomically — all of that belongs to that route, not here.
-  const internalKey = process.env.INTERNAL_SERVICE_KEY || 'test-service-key';
-  const slotEngineUrl = process.env.SLOT_ENGINE_URL || 'http://localhost:3001';
-  const confirmRes = await fetch(`${slotEngineUrl}/bookings/${booking.id}/confirm`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${internalKey}` },
-    body: JSON.stringify({}),
+  const result = await captureOfflinePaymentAndConfirm({
+    booking,
+    tenantId,
+    userId,
+    amount,
+    method,
+    upiTxnId,
+    idempotencyKey,
+    recordedByUserId: decoded ? (decoded.sub ?? decoded.userId ?? decoded.id ?? null) : null,
+    reply,
   });
-  if (!confirmRes.ok) {
-    const errText = await confirmRes.text();
-    server.log.error(`F-229 /bookings/manual: confirm failed for booking ${booking.id}, intent ${intent.id} (captured): status ${confirmRes.status}, body ${errText}`);
-    reply.status(502);
-    const err = new Error(`Booking payment was recorded (intent ${intent.id}) but confirming the booking failed — retry or refund`);
-    (err as any).statusCode = 502;
-    (err as any).code = 'BOOKING_CONFIRM_FAILED';
-    throw err;
-  }
-  const confirmBody = await confirmRes.json() as any;
-  const confirmed = confirmBody.data ?? confirmBody;
 
   reply.status(201);
-  return {
-    booking: confirmed,
-    payment: {
-      intentId: intent.id,
-      status: intent.status,
-      amount: intent.amount,
-      gatewayRef: intent.gatewayRef,
-      method,
-    },
-  };
+  return result;
+});
+
+// ---------------------------------------------------------------------------
+// POST /bookings/:id/record-payment — Step 2 (pay-at-venue): the admin records cash / UPI
+// received for a booking that is ALREADY HELD (the guest held it without paying online).
+// WHY: /bookings/manual always creates a NEW held booking; nothing recorded a payment on an
+// existing one. This shares captureOfflinePaymentAndConfirm with /bookings/manual, so UPI
+// de-duplication, the captured intent and the guarded slot-engine confirm are one code path.
+// Exact amounts only: the amount is the booking's own price; a different body.amount is a 400.
+// Auth: requirePaymentLinkAdmin plus the same per-branch check as /bookings/manual, against the
+// booking's real branch (never a body field).
+// ---------------------------------------------------------------------------
+server.post('/bookings/:id/record-payment', async (request, reply) => {
+  const decoded = await requirePaymentLinkAdmin(request, reply);
+  const { id } = request.params as any;
+  const idempotencyKey = requireIdempotencyKey(request, reply);
+
+  const { paymentMethod, upiTransactionId, amount: bodyAmount } = (request.body ?? {}) as any;
+  if (paymentMethod !== 'cash' && paymentMethod !== 'upi_qr') {
+    badRequest(reply, 'paymentMethod must be one of: cash, upi_qr');
+  }
+  const method: ManualPaymentMethod = paymentMethod;
+  const upiTxnId = readUpiTxnId(method, upiTransactionId, reply);
+
+  const booking = await getBookingFromSlotEngine(id, reply);
+  requireBranchAdmin(decoded, booking.branchId, reply);
+
+  // A CONFIRMED booking is allowed through ONLY for an idempotent retry (same derived ref); the
+  // shared helper decides that. Anything else that is not HELD is rejected here.
+  if (booking.status !== 'HELD' && booking.status !== 'CONFIRMED') {
+    badRequest(reply, `Booking is ${booking.status}; only a held booking can have a payment recorded`, 'INVALID_BOOKING_STATUS', 409);
+  }
+  if (booking.status === 'HELD' && booking.heldUntil && new Date(booking.heldUntil).getTime() <= Date.now()) {
+    badRequest(reply, 'The hold on this booking has expired', 'HOLD_EXPIRED', 409);
+  }
+
+  const amount = Math.round(Number(booking.price) * 100);
+  if (bodyAmount != null && Math.round(Number(bodyAmount) * 100) !== amount) {
+    badRequest(reply, 'Amount must equal the booking price exactly; part payments are not supported', 'AMOUNT_MISMATCH');
+  }
+
+  const result = await captureOfflinePaymentAndConfirm({
+    booking,
+    tenantId: booking.tenantId,
+    userId: booking.userId,
+    amount,
+    method,
+    upiTxnId,
+    idempotencyKey,
+    recordedByUserId: decoded ? (decoded.sub ?? decoded.userId ?? decoded.id ?? null) : null,
+    reply,
+  });
+  reply.status(200);
+  return result;
 });
 
 // ---------------------------------------------------------------------------

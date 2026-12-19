@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Lock } from 'lucide-react';
-import { Badge, Banner, LoadingState, Select, Table, Tabs, type BadgeTone, type Column } from '../components';
+import { Badge, Banner, Button, LoadingState, Modal, Select, Table, Tabs, TextField, type BadgeTone, type Column } from '../components';
 import { friendlyError } from '../lib/errorMessage';
-import { useGuestLedger, usePools } from './guestManagement/queries';
+import { useGuestLedger, usePools, useRecordPayment } from './guestManagement/queries';
+import { newIdempotencyKey } from './guestManagement/reservationHelpers';
 import { useBranchDate } from './shell/BranchDateContext';
 import { safeTimeZone } from './guestManagement/reservationHelpers';
 import type { GuestLedgerRow, LedgerMethod } from './guestManagement/types';
@@ -69,6 +70,74 @@ function formatDateTime(iso: string, timezone: string | undefined): string {
   return `${get('day')} ${month}, ${get('hour')}:${get('minute')} ${get('dayPeriod').toUpperCase()}`;
 }
 
+/** "12 min left" / "Overdue" for a HELD booking's pay-at-venue deadline (Step 2). */
+export function deadlineLabel(heldUntil: string | null | undefined, now: number = Date.now()): { label: string; overdue: boolean } {
+  if (!heldUntil) return { label: '—', overdue: false };
+  const ms = new Date(heldUntil).getTime() - now;
+  if (Number.isNaN(ms)) return { label: '—', overdue: false };
+  if (ms <= 0) return { label: 'Overdue', overdue: true };
+  const mins = Math.ceil(ms / 60000);
+  if (mins < 60) return { label: `${mins} min left`, overdue: false };
+  const hours = Math.floor(mins / 60);
+  return { label: hours < 24 ? `${hours} h ${mins % 60} min left` : `${Math.floor(hours / 24)} d left`, overdue: false };
+}
+
+function RecordPaymentDialog({ row, poolId, onClose }: { row: GuestLedgerRow | null; poolId: string; onClose: () => void }) {
+  const record = useRecordPayment(poolId);
+  const [method, setMethod] = useState<'cash' | 'upi_qr'>('cash');
+  const [txn, setTxn] = useState('');
+  const [key, setKey] = useState(() => newIdempotencyKey());
+  useEffect(() => {
+    // A fresh attempt per opened row (and per method change) gets a fresh key.
+    setMethod('cash');
+    setTxn('');
+    setKey(newIdempotencyKey());
+    record.reset();
+  }, [row?.bookingId]);
+
+  const amount = row?.price != null ? Number(row.price) : null;
+  const needsTxn = method === 'upi_qr' && txn.trim().length === 0;
+  return (
+    <Modal
+      open={!!row}
+      onOpenChange={(o) => !o && onClose()}
+      title="Record payment"
+      footer={
+        <div style={{ display: 'flex', gap: 'var(--av2-space-2)', justifyContent: 'flex-end' }}>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button
+            loading={record.isPending}
+            disabled={!row || needsTxn}
+            onClick={() =>
+              row &&
+              record.mutate(
+                { bookingId: row.bookingId, paymentMethod: method, upiTransactionId: method === 'upi_qr' ? txn.trim() : undefined, idempotencyKey: key },
+                { onSuccess: onClose },
+              )
+            }
+          >
+            {amount != null ? `Record ₹${amount.toLocaleString('en-IN')} and confirm` : 'Record and confirm'}
+          </Button>
+        </div>
+      }
+    >
+      <div style={{ display: 'grid', gap: 'var(--av2-space-3)' }}>
+        <p style={{ margin: 0, fontSize: 'var(--av2-text-sm)', color: 'var(--av2-muted)' }}>
+          {row?.guest?.name || row?.guest?.phone || 'Guest'} — the full amount, received at the venue. The booking is confirmed once it is recorded.
+        </p>
+        <Select label="Method" value={method} onChange={(e) => setMethod(e.target.value as 'cash' | 'upi_qr')}>
+          <option value="cash">Cash</option>
+          <option value="upi_qr">UPI</option>
+        </Select>
+        {method === 'upi_qr' && (
+          <TextField label="UPI transaction ID" value={txn} onChange={(e) => setTxn(e.target.value)} hint="Each transaction ID can be used once." />
+        )}
+        {record.error ? <Banner tone="error">{friendlyError(record.error, "Couldn’t record the payment.")}</Banner> : null}
+      </div>
+    </Modal>
+  );
+}
+
 /**
  * F-229 Step 6 — `/ledger`, rebuilt from the "Subscription Ledger" stub to the approved
  * `Ledger_v2.dc.html`: a `Tabs` screen whose **Guest** tab is real (backed by
@@ -90,6 +159,13 @@ export function LedgerScreen() {
   }, [branchPools, poolId]);
 
   const ledger = useGuestLedger(tab === 'guest' ? poolId : undefined);
+  const [awaitingOnly, setAwaitingOnly] = useState(false);
+  const [payRow, setPayRow] = useState<GuestLedgerRow | null>(null);
+  const allRows = ledger.data ?? [];
+  const awaitingRows = allRows
+    .filter((r) => r.status === 'HELD')
+    .sort((a, b) => new Date(a.heldUntil ?? 0).getTime() - new Date(b.heldUntil ?? 0).getTime());
+  const rows = awaitingOnly ? awaitingRows : allRows;
 
   const columns: Column<GuestLedgerRow>[] = [
     { key: 'date', header: 'Date', render: (r) => <span style={{ whiteSpace: 'nowrap' }}>{formatDateTime(r.date, tz)}</span> },
@@ -121,10 +197,36 @@ export function LedgerScreen() {
         return <Badge tone={s.tone}>{s.label}</Badge>;
       },
     },
+    ...(awaitingOnly
+      ? ([
+          {
+            key: 'deadline',
+            header: 'Pay by',
+            render: (r) => {
+              const d = deadlineLabel(r.heldUntil);
+              return (
+                <span style={{ whiteSpace: 'nowrap' }}>
+                  <Badge tone={d.overdue ? 'danger' : 'warning'}>{d.label}</Badge>
+                  {r.heldUntil ? <span style={{ marginLeft: 6, color: 'var(--av2-muted)', fontSize: 'var(--av2-text-sm)' }}>{formatDateTime(r.heldUntil, tz)}</span> : null}
+                </span>
+              );
+            },
+          },
+          {
+            key: 'action',
+            header: '',
+            render: (r) => (
+              <Button variant="secondary" onClick={() => setPayRow(r)}>
+                Record payment
+              </Button>
+            ),
+          },
+        ] as Column<GuestLedgerRow>[])
+      : []),
   ];
 
   return (
-    <div style={{ display: 'grid', gap: 'var(--av2-space-6)', maxWidth: 720, minWidth: 0 }}>
+    <div style={{ display: 'grid', gap: 'var(--av2-space-6)', maxWidth: 880, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--av2-space-2)' }}>
         <button
           type="button"
@@ -157,6 +259,16 @@ export function LedgerScreen() {
 
       <div style={{ display: 'grid', gap: 'var(--av2-space-4)', minWidth: 0 }}>
         <Tabs items={TABS} activeKey={tab} onChange={setTab} />
+        {tab === 'guest' && poolId ? (
+          <div role="group" aria-label="Ledger view" style={{ display: 'flex', gap: 'var(--av2-space-2)' }}>
+            <Button variant={awaitingOnly ? 'secondary' : 'primary'} aria-pressed={!awaitingOnly} onClick={() => setAwaitingOnly(false)}>
+              All
+            </Button>
+            <Button variant={awaitingOnly ? 'primary' : 'secondary'} aria-pressed={awaitingOnly} onClick={() => setAwaitingOnly(true)}>
+              {`Awaiting payment${awaitingRows.length ? ` (${awaitingRows.length})` : ''}`}
+            </Button>
+          </div>
+        ) : null}
 
         {tab === 'guest' ? (
           branchId && !pools.isLoading && branchPools.length === 0 ? (
@@ -177,11 +289,11 @@ export function LedgerScreen() {
             >
               <Table
                 columns={columns}
-                rows={ledger.data ?? []}
+                rows={rows}
                 rowKey={(r) => r.bookingId}
                 emptyState={
                   <div style={{ padding: 'var(--av2-space-8)', textAlign: 'center', color: 'var(--av2-muted)', fontSize: 'var(--av2-text-sm)' }}>
-                    No guest payments recorded for this pool yet.
+                    {awaitingOnly ? 'No bookings are waiting for payment.' : 'No guest payments recorded for this pool yet.'}
                   </div>
                 }
               />
@@ -212,6 +324,7 @@ export function LedgerScreen() {
           </div>
         )}
       </div>
+      <RecordPaymentDialog row={payRow} poolId={poolId} onClose={() => setPayRow(null)} />
     </div>
   );
 }

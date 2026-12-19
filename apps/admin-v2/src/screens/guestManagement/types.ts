@@ -145,6 +145,8 @@ export type GuestLedgerRow = {
   status: string;
   /** 'HOLD_EXPIRED' when the expiry job released an unpaid hold; null otherwise. */
   releaseReason?: string | null;
+  /** Pay-at-venue deadline for a HELD booking (Step 2). */
+  heldUntil?: string | null;
   date: string;
   windowStart: string;
   windowEnd: string;
