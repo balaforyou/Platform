@@ -371,7 +371,7 @@ export function SpecialHours({ branchId, regularStart, regularEnd, canEdit }: Pr
 
           {conflictCount > 0 && (
             <Banner tone="info">
-              {conflictCount} existing booking{conflictCount === 1 ? '' : 's'}{' '}
+              {conflictCount} existing or held booking{conflictCount === 1 ? '' : 's'}{' '}
               {conflictCount === 1 ? 'falls' : 'fall'} on this date. This won't cancel or notify{' '}
               {conflictCount === 1 ? 'it' : 'them'} — tracked as a follow-up (F-222).
             </Banner>

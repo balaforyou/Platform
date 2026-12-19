@@ -1,0 +1,49 @@
+{
+  "steps": [
+    {
+      "k": "held_before_close",
+      "v": {
+        "status": "HELD"
+      }
+    },
+    {
+      "k": "availability_before_close",
+      "v": {
+        "windowsShown": 2
+      }
+    },
+    {
+      "k": "admin_warning",
+      "v": {
+        "text": "1 existing or held booking falls on this date. This won't cancel or notify it — tracked as a follow-up (F-222)."
+      }
+    },
+    {
+      "k": "override_rows",
+      "v": {
+        "closed": 1
+      }
+    },
+    {
+      "k": "availability_after_close",
+      "v": {
+        "windowsShown": 0,
+        "closedWindowHidden": true
+      }
+    },
+    {
+      "k": "guest_booking_closed_day",
+      "v": {
+        "status": 409,
+        "code": "DATE_CLOSED"
+      }
+    },
+    {
+      "k": "window_rows_still_exist",
+      "v": {
+        "count": 2,
+        "existingHeldStillHeld": "HELD"
+      }
+    }
+  ]
+}

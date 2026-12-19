@@ -1,40 +1,12 @@
 // Live proof of Step 2 (pay-at-venue): guest PWA hold/cancel + admin Awaiting payment/Record payment. Local scratch DB (port 5433) + locally started services + Vite. No server touched.
-import { createRequire } from 'module';
-import { spawn } from 'child_process';
-import { writeFileSync, mkdirSync } from 'fs';
-const REPO = process.env.REPO || '/home/user/platform';
-const OUT = process.env.OUT_DIR || './out';
-mkdirSync(OUT, { recursive: true });
-const need = (pkgDir, name) => createRequire(`${REPO}/${pkgDir}/package.json`)(name);
-const { chromium } = need('apps/admin-v2', '@playwright/test');
-const { PrismaClient } = need('services/slot-engine', '@badminton/database');
-const H = need('services/slot-engine', '@badminton/test-harness');
-const KEY = process.env.INTERNAL_SERVICE_KEY;
-const db = new PrismaClient();
-const res = { steps: [] };
-const log = (k, v) => { res.steps.push({ k, v }); console.log('PROOF', k, JSON.stringify(v)); };
-const ih = { 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}` };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const untilUp = async (url) => { for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) return; } catch { /* not up yet */ } await wait(500); } };
-const startVite = (dir, port) => spawn(process.execPath, [createRequire(`${REPO}/${dir}/package.json`).resolve('vite/package.json').replace('package.json', 'bin/vite.js'), '--host', 'localhost', '--port', String(port), '--strictPort'], { cwd: `${REPO}/${dir}`, stdio: 'ignore' });
-const svc = (name, port, env) => ({ name, entry: `${REPO}/services/${name}/dist/index.js`, port, env });
+import { writeFileSync } from 'fs';
+import { OUT, chromium, PrismaClient, H, ih, res, log, wait, untilUp, startVite, startAllServices, adminSignIn } from '../proof-kit.mjs';
 
-const services = await H.startServices([
-  svc('tenant-management', 3003),
-  svc('payment', 3004),
-  svc('slot-engine', 3001),
-  svc('identity-auth', 3002, { TENANT_SERVICE_URL: 'http://localhost:3003', ADMIN_DEV_LOGIN: 'true', WEBAUTHN_RP_ID: 'localhost', WEBAUTHN_RP_ORIGIN: 'http://localhost:5175' }),
-]);
+const db = new PrismaClient();
+const services = await startAllServices();
 const vite = startVite('apps/admin-v2', 5175);
 const pwa = startVite('apps/guest-member-pwa', 5173);
 let browser, page, gp;
-const adminSignIn = async (pg, adminEmail) => {
-  await pg.goto('http://localhost:5175/');
-  await pg.getByLabel('Seeded admin email').fill(adminEmail);
-  await pg.getByRole('button', { name: 'Dev sign-in' }).click();
-  await pg.getByRole('button', { name: 'Skip for now' }).click({ timeout: 8000 }).catch(() => {});
-  await pg.getByRole('navigation', { name: 'Primary' }).first().waitFor({ state: 'attached', timeout: 20000 });
-};
 try {
   await Promise.all([untilUp('http://localhost:5175'), untilUp('http://localhost:5173')]);
   // ---- seed: new demo-style tenant, defaults (OFFLINE, MINUTES_30) ----

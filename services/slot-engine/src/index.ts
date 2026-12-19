@@ -3173,7 +3173,8 @@ server.get('/resource-pools/:id/booking-conflicts', async (request, reply) => {
   const count = await prisma.booking.count({
     where: {
       resourcePoolId: id,
-      status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] },
+      // F-353: a HELD (pay-at-venue) booking is a live reservation too.
+      status: { in: [BookingStatus.HELD, BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] },
       window: activeOnDate,
     },
   });
@@ -3721,18 +3722,63 @@ function collidesWithMemberAssignment(
   );
 }
 
+// F-353: a CLOSED availability override used to stop only NEW window generation, so windows that
+// already existed stayed bookable on a closed day. These two helpers make the override authoritative
+// on both halves (F-155 shape): the write-side assert in every booking path, and the display check
+// in windowBookable. The date is judged on the BRANCH-local calendar day of the window start (F-066),
+// then matched to the override's UTC-midnight date key.
+async function closedDateKeys(
+  db: { availabilityOverride: { findMany: (args: any) => Promise<Array<{ date: Date }>> } },
+  poolId: string,
+  branchId: string,
+  instants: Date[],
+): Promise<Set<string>> {
+  if (instants.length === 0) return new Set();
+  const timeZone = await getBranchTimeZone(branchId);
+  const keys = Array.from(new Set(instants.map((i) => branchDateString(new Date(i), timeZone))));
+  const rows = await db.availabilityOverride.findMany({
+    where: {
+      resourcePoolId: poolId,
+      type: AvailabilityOverrideType.CLOSED,
+      date: { in: keys.map((k) => dateOnly(k)) },
+    },
+    select: { date: true },
+  });
+  const closed = new Set(rows.map((r) => dateOnlyString(r.date)));
+  return new Set(keys.filter((k) => closed.has(k)));
+}
+
+async function assertDateNotClosed(
+  tx: Parameters<typeof closedDateKeys>[0],
+  pool: { id: string; branchId: string },
+  windows: Array<{ startTime: Date }>,
+): Promise<void> {
+  const closed = await closedDateKeys(tx, pool.id, pool.branchId, windows.map((w) => w.startTime));
+  if (closed.size > 0) {
+    const err = new Error('This date is closed and cannot be booked');
+    (err as any).statusCode = 409;
+    (err as any).code = 'DATE_CLOSED';
+    throw err;
+  }
+}
+
 // F-212: the per-window bookability check, factored out of GET /availability's loop so the
 // next-available-date search below reuses the exact same rules (F-155 started-window filter,
 // blocked-window overlap, HELD/CONFIRMED capacity) rather than carrying a second copy that can
 // drift. GET /availability still loops every window to build its full breakdown; this returns
 // one window's verdict.
 async function windowBookable(
-  pool: { allocationMode: AllocationMode },
+  pool: { allocationMode: AllocationMode; branchId: string },
   window: { id: string; resourcePoolId: string; resourceId: string | null; capacity: number; startTime: Date; endTime: Date },
   nowInstant: Date,
   memberExclusion: MemberExclusionContext,
 ): Promise<{ bookable: boolean; remainingCapacity: number }> {
   if (window.startTime <= nowInstant) return { bookable: false, remainingCapacity: 0 };
+
+  // F-353: display half of the closed-day rule (the write half is assertDateNotClosed).
+  if ((await closedDateKeys(prisma, window.resourcePoolId, pool.branchId, [window.startTime])).size > 0) {
+    return { bookable: false, remainingCapacity: 0 };
+  }
 
   // F-207.2: cheapest check first, no DB call -- an active Member contract's slot is never
   // guest-bookable, mirroring F-155's display/write duality (POST /bookings steps 6-7 below is
@@ -3775,7 +3821,7 @@ async function windowBookable(
 // dates in a forward search either have an early free window (fast exit) or need a full scan
 // to prove exhaustion, so this is the cheap check that search repeats per candidate date.
 async function poolHasAvailabilityOnDate(
-  pool: { id: string; allocationMode: AllocationMode },
+  pool: { id: string; allocationMode: AllocationMode; branchId: string },
   dateString: string,
   nowInstant: Date,
   memberExclusion: MemberExclusionContext,
@@ -4325,6 +4371,9 @@ server.post('/bookings', async (request, reply) => {
         }
       }
 
+      // F-353: a closed date is not bookable, checked before the blocked-period overlap.
+      await assertDateNotClosed(tx, pool, lockedWindows);
+
       // 6. Verify no overlap with blocked periods — every window (F-183: looped; the
       // OR clause is unchanged from before, still keyed off the raw body `resourceId`).
       for (const w of lockedWindows) {
@@ -4779,6 +4828,8 @@ server.post('/booking-orders', async (request, reply) => {
           throw err;
         }
 
+        await assertDateNotClosed(tx, pool, [window]); // F-353
+
         const blocked = await tx.blockedWindow.findFirst({
           where: {
             resourcePoolId: window.resourcePoolId,
@@ -4980,6 +5031,9 @@ server.post('/bookings/negotiated', async (request, reply) => {
         (err as any).code = 'NOT_FOUND';
         throw err;
       }
+
+      // F-353: a closed date is not bookable, admin walk-ins included (delete the override to reopen).
+      await assertDateNotClosed(tx, pool, [window]);
 
       // 3. Verify no blocked window — double-booking is always prevented, even for admin.
       const blocked = await tx.blockedWindow.findFirst({
