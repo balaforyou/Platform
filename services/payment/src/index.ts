@@ -1071,15 +1071,7 @@ server.post('/payment-links', async (request, reply) => {
 // INTERNAL_SERVICE_KEY to the client.
 server.post('/payment-links/negotiated', async (request, reply) => {
   const decoded = await requirePaymentLinkAdmin(request, reply);
-
-  const idempotencyKey = request.headers['idempotency-key'] as string | undefined;
-  if (!idempotencyKey) {
-    reply.status(400);
-    const err = new Error('Idempotency-Key header is required');
-    (err as any).statusCode = 400;
-    (err as any).code = 'BAD_REQUEST';
-    throw err;
-  }
+  const idempotencyKey = requireIdempotencyKey(request, reply);
 
   const {
     tenantId,
@@ -1154,6 +1146,40 @@ server.post('/payment-links/negotiated', async (request, reply) => {
 // ---------------------------------------------------------------------------
 const MANUAL_PAYMENT_METHODS = ['cash', 'razorpay_link', 'upi_qr'] as const;
 type ManualPaymentMethod = (typeof MANUAL_PAYMENT_METHODS)[number];
+
+// Small guards shared by POST /bookings/manual and POST /bookings/:id/record-payment.
+const badRequest = (reply: any, message: string, code = 'BAD_REQUEST', status = 400): never => {
+  reply.status(status);
+  const err = new Error(message);
+  (err as any).statusCode = status;
+  (err as any).code = code;
+  throw err;
+};
+
+const requireIdempotencyKey = (request: any, reply: any): string => {
+  const key = request.headers['idempotency-key'] as string | undefined;
+  if (!key) badRequest(reply, 'Idempotency-Key header is required');
+  return key as string;
+};
+
+// The UPI transaction id is mandatory for upi_qr and ignored for cash.
+const readUpiTxnId = (method: string, raw: unknown, reply: any): string => {
+  const txn = typeof raw === 'string' ? raw.trim() : '';
+  if (method === 'upi_qr' && txn.length === 0) {
+    badRequest(reply, 'upiTransactionId is required for paymentMethod upi_qr', 'UPI_TRANSACTION_ID_REQUIRED');
+  }
+  return txn;
+};
+
+// An admin JWT must be the owner or the manager scoped to THIS branch. Internal-key callers
+// (decoded === null) skip it.
+const requireBranchAdmin = (decoded: any, branchId: string, reply: any): void => {
+  if (!decoded) return;
+  const roles: string[] = decoded.roles ?? [];
+  if (!(roles.includes('owner') || roles.includes(`branch_manager:${branchId}`))) {
+    badRequest(reply, 'Forbidden: Not authorized for this branch', 'FORBIDDEN', 403);
+  }
+};
 
 // Shared by POST /bookings/manual and POST /bookings/:id/record-payment (Step 2): write the
 // already-captured cash / UPI intent for a HELD booking (UPI transaction-id de-duplication via
@@ -1322,29 +1348,10 @@ server.post('/bookings/manual', async (request, reply) => {
   }
   const method: ManualPaymentMethod = paymentMethod;
 
-  const upiTxnId = typeof upiTransactionId === 'string' ? upiTransactionId.trim() : '';
-  if (method === 'upi_qr' && upiTxnId.length === 0) {
-    reply.status(400);
-    const err = new Error('upiTransactionId is required for paymentMethod upi_qr');
-    (err as any).statusCode = 400;
-    (err as any).code = 'UPI_TRANSACTION_ID_REQUIRED';
-    throw err;
-  }
+  const upiTxnId = readUpiTxnId(method, upiTransactionId, reply);
 
-  // Same per-branch role check as /payment-links/negotiated (:989) — an admin JWT must be the
-  // owner or the manager scoped to THIS branch. Internal-key callers (decoded === null) skip it.
-  if (decoded) {
-    const roles: string[] = decoded.roles ?? [];
-    const isOwner = roles.includes('owner');
-    const isScopedManager = roles.includes(`branch_manager:${branchId}`);
-    if (!isOwner && !isScopedManager) {
-      reply.status(403);
-      const err = new Error('Forbidden: Not authorized for this branch');
-      (err as any).statusCode = 403;
-      (err as any).code = 'FORBIDDEN';
-      throw err;
-    }
-  }
+  // Same per-branch role check as /payment-links/negotiated (:989).
+  requireBranchAdmin(decoded, branchId, reply);
 
   // F-276: real-time re-verification, never a client-trusted flag. `/bookings/negotiated` below
   // has no awareness of member-slot collisions at all (by design, see its own file-level comment
@@ -1430,71 +1437,30 @@ server.post('/bookings/manual', async (request, reply) => {
 server.post('/bookings/:id/record-payment', async (request, reply) => {
   const decoded = await requirePaymentLinkAdmin(request, reply);
   const { id } = request.params as any;
-
-  const idempotencyKey = request.headers['idempotency-key'] as string | undefined;
-  if (!idempotencyKey) {
-    reply.status(400);
-    const err = new Error('Idempotency-Key header is required');
-    (err as any).statusCode = 400;
-    (err as any).code = 'BAD_REQUEST';
-    throw err;
-  }
+  const idempotencyKey = requireIdempotencyKey(request, reply);
 
   const { paymentMethod, upiTransactionId, amount: bodyAmount } = (request.body ?? {}) as any;
   if (paymentMethod !== 'cash' && paymentMethod !== 'upi_qr') {
-    reply.status(400);
-    const err = new Error('paymentMethod must be one of: cash, upi_qr');
-    (err as any).statusCode = 400;
-    (err as any).code = 'BAD_REQUEST';
-    throw err;
+    badRequest(reply, 'paymentMethod must be one of: cash, upi_qr');
   }
   const method: ManualPaymentMethod = paymentMethod;
-  const upiTxnId = typeof upiTransactionId === 'string' ? upiTransactionId.trim() : '';
-  if (method === 'upi_qr' && upiTxnId.length === 0) {
-    reply.status(400);
-    const err = new Error('upiTransactionId is required for paymentMethod upi_qr');
-    (err as any).statusCode = 400;
-    (err as any).code = 'UPI_TRANSACTION_ID_REQUIRED';
-    throw err;
-  }
+  const upiTxnId = readUpiTxnId(method, upiTransactionId, reply);
 
   const booking = await getBookingFromSlotEngine(id, reply);
-
-  if (decoded) {
-    const roles: string[] = decoded.roles ?? [];
-    if (!(roles.includes('owner') || roles.includes(`branch_manager:${booking.branchId}`))) {
-      reply.status(403);
-      const err = new Error('Forbidden: Not authorized for this branch');
-      (err as any).statusCode = 403;
-      (err as any).code = 'FORBIDDEN';
-      throw err;
-    }
-  }
+  requireBranchAdmin(decoded, booking.branchId, reply);
 
   // A CONFIRMED booking is allowed through ONLY for an idempotent retry (same derived ref); the
   // shared helper decides that. Anything else that is not HELD is rejected here.
   if (booking.status !== 'HELD' && booking.status !== 'CONFIRMED') {
-    reply.status(409);
-    const err = new Error(`Booking is ${booking.status}; only a held booking can have a payment recorded`);
-    (err as any).statusCode = 409;
-    (err as any).code = 'INVALID_BOOKING_STATUS';
-    throw err;
+    badRequest(reply, `Booking is ${booking.status}; only a held booking can have a payment recorded`, 'INVALID_BOOKING_STATUS', 409);
   }
   if (booking.status === 'HELD' && booking.heldUntil && new Date(booking.heldUntil).getTime() <= Date.now()) {
-    reply.status(409);
-    const err = new Error('The hold on this booking has expired');
-    (err as any).statusCode = 409;
-    (err as any).code = 'HOLD_EXPIRED';
-    throw err;
+    badRequest(reply, 'The hold on this booking has expired', 'HOLD_EXPIRED', 409);
   }
 
   const amount = Math.round(Number(booking.price) * 100);
   if (bodyAmount != null && Math.round(Number(bodyAmount) * 100) !== amount) {
-    reply.status(400);
-    const err = new Error('Amount must equal the booking price exactly; part payments are not supported');
-    (err as any).statusCode = 400;
-    (err as any).code = 'AMOUNT_MISMATCH';
-    throw err;
+    badRequest(reply, 'Amount must equal the booking price exactly; part payments are not supported', 'AMOUNT_MISMATCH');
   }
 
   const result = await captureOfflinePaymentAndConfirm({

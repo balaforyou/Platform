@@ -5,30 +5,38 @@ import { writeFileSync, mkdirSync } from 'fs';
 const REPO = process.env.REPO || '/home/user/platform';
 const OUT = process.env.OUT_DIR || './out';
 mkdirSync(OUT, { recursive: true });
-const R = createRequire(`${REPO}/apps/admin-v2/package.json`);
-const { chromium } = R('@playwright/test');
-const D = createRequire(`${REPO}/services/slot-engine/package.json`);
-const { PrismaClient } = D('@badminton/database');
-const H = D('@badminton/test-harness');
+const need = (pkgDir, name) => createRequire(`${REPO}/${pkgDir}/package.json`)(name);
+const { chromium } = need('apps/admin-v2', '@playwright/test');
+const { PrismaClient } = need('services/slot-engine', '@badminton/database');
+const H = need('services/slot-engine', '@badminton/test-harness');
 const KEY = process.env.INTERNAL_SERVICE_KEY;
 const db = new PrismaClient();
 const res = { steps: [] };
 const log = (k, v) => { res.steps.push({ k, v }); console.log('PROOF', k, JSON.stringify(v)); };
 const ih = { 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}` };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const untilUp = async (url) => { for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) return; } catch { /* not up yet */ } await wait(500); } };
+const startVite = (dir, port) => spawn('pnpm', ['exec', 'vite', '--host', 'localhost', '--port', String(port), '--strictPort'], { cwd: `${REPO}/${dir}`, stdio: 'ignore' });
+const svc = (name, port, env) => ({ name, entry: `${REPO}/services/${name}/dist/index.js`, port, env });
 
 const services = await H.startServices([
-  { name: 'tenant-management', entry: `${REPO}/services/tenant-management/dist/index.js`, port: 3003 },
-  { name: 'payment', entry: `${REPO}/services/payment/dist/index.js`, port: 3004 },
-  { name: 'slot-engine', entry: `${REPO}/services/slot-engine/dist/index.js`, port: 3001 },
-  { name: 'identity-auth', entry: `${REPO}/services/identity-auth/dist/index.js`, port: 3002, env: { TENANT_SERVICE_URL: 'http://localhost:3003', ADMIN_DEV_LOGIN: 'true', WEBAUTHN_RP_ID: 'localhost', WEBAUTHN_RP_ORIGIN: 'http://localhost:5175' } },
+  svc('tenant-management', 3003),
+  svc('payment', 3004),
+  svc('slot-engine', 3001),
+  svc('identity-auth', 3002, { TENANT_SERVICE_URL: 'http://localhost:3003', ADMIN_DEV_LOGIN: 'true', WEBAUTHN_RP_ID: 'localhost', WEBAUTHN_RP_ORIGIN: 'http://localhost:5175' }),
 ]);
-const vite = spawn(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['exec', 'vite', '--host', 'localhost', '--port', '5175', '--strictPort'], { cwd: `${REPO}/apps/admin-v2`, stdio: 'ignore' });
-const pwa = spawn(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['exec', 'vite', '--host', 'localhost', '--port', '5173', '--strictPort'], { cwd: `${REPO}/apps/guest-member-pwa`, stdio: 'ignore' });
+const vite = startVite('apps/admin-v2', 5175);
+const pwa = startVite('apps/guest-member-pwa', 5173);
 let browser, page, gp;
+const adminSignIn = async (pg, adminEmail) => {
+  await pg.goto('http://localhost:5175/');
+  await pg.getByLabel('Seeded admin email').fill(adminEmail);
+  await pg.getByRole('button', { name: 'Dev sign-in' }).click();
+  await pg.getByRole('button', { name: 'Skip for now' }).click({ timeout: 8000 }).catch(() => {});
+  await pg.getByRole('navigation', { name: 'Primary' }).first().waitFor({ state: 'attached', timeout: 20000 });
+};
 try {
-  for (let i = 0; i < 60; i++) { try { if ((await fetch('http://localhost:5175')).ok) break; } catch {} await wait(500); }
-  for (let i = 0; i < 60; i++) { try { if ((await fetch('http://localhost:5173')).ok) break; } catch {} await wait(500); }
+  await Promise.all([untilUp('http://localhost:5175'), untilUp('http://localhost:5173')]);
   // ---- seed: new demo-style tenant, defaults (OFFLINE, MINUTES_30) ----
   const sub = `step2-${Date.now()}`;
   const tenant = await db.tenant.create({ data: { name: 'Step2 Proof', subdomain: sub, appName: 'Step2 Proof', themeColor: '#059669' } });
@@ -91,12 +99,7 @@ try {
 
   // ================= ADMIN =================
   page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto('http://localhost:5175/');
-  await page.getByLabel('Seeded admin email').fill(email);
-  await page.getByRole('button', { name: 'Dev sign-in' }).click();
-  const skip = page.getByRole('button', { name: 'Skip for now' });
-  await skip.waitFor({ state: 'visible', timeout: 8000 }).then(() => skip.click()).catch(() => {});
-  await page.getByRole('navigation', { name: 'Primary' }).first().waitFor({ state: 'attached', timeout: 20000 });
+  await adminSignIn(page, email);
   await page.goto('http://localhost:5175/ledger');
   await page.getByRole('button', { name: /Awaiting payment/ }).waitFor({ timeout: 20000 });
   await page.getByRole('button', { name: /Awaiting payment/ }).click();
