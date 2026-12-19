@@ -52,6 +52,16 @@ enum UserRole {
   FRONT_DESK
 }
 
+enum TenantPaymentMode {
+  OFFLINE
+  ONLINE
+}
+
+enum HoldPolicy {
+  MINUTES_30
+  UNTIL_SLOT_START
+}
+
 model Tenant {
   id                       String              @id @default(uuid())
   name                     String
@@ -73,6 +83,12 @@ model Tenant {
   // matches its isPeak flag -- batch creation is blocked server-side if neither resolves.
   memberPeakDefaultRate    Decimal?            @db.Decimal(10, 2)
   memberNonPeakDefaultRate Decimal?            @db.Decimal(10, 2)
+  // Demo pivot Step 1 (R1/R2): tenant-wide payment mode and guest hold policy. paymentMode is the
+  // single source of truth for how this tenant collects payment; `BookingRule.prepaymentRequired`
+  // is NOT read by any code (documented there). ONLINE exists in the enum so the admin screen can
+  // show it as "coming soon", but the API refuses to set it until online collection ships.
+  paymentMode              TenantPaymentMode   @default(OFFLINE)
+  holdPolicy               HoldPolicy          @default(MINUTES_30)
   branches                 Branch[]
   roleAssignments          RoleAssignment[]
   moduleEntitlements       ModuleEntitlement[]
@@ -346,6 +362,8 @@ model BookingRule {
   guestAccessCutoffMinutes Int          @default(120)
   // lowOccupancyThresholdPct: admin-configurable percentage below which low-occupancy alert fires.
   lowOccupancyThresholdPct Int          @default(50)
+  // NOT ENFORCED: no code reads this flag when booking or confirming (demo pivot Day 0, 19 Dec 2026).
+  // Tenant.paymentMode is the single source of truth for payment collection (Chief ruling 19 Dec 2026).
   prepaymentRequired       Boolean      @default(true)
   cancellationPolicyJson   Json // Tiered policy mapping: { type: "tiered", tiers: [{ min_hours_before_slot, refund_percent }] }
   // F-183 Phase 1: cap on additional contiguous AvailabilityWindows a guest may add to a
@@ -471,6 +489,10 @@ model Booking {
   status                      BookingStatus
   heldAt                      DateTime           @default(now())
   heldUntil                   DateTime
+  // Set only by the held_booking_expiry job (value 'HOLD_EXPIRED') when it moves a HELD booking to
+  // RELEASED_NO_SHOW. NULL everywhere else, no backfill. Lets the admin screen label an expired
+  // hold without changing the BookingStatus enum.
+  releaseReason               String?
   idempotencyKey              String?            @unique // unique check for API requests
   isMemberBooking             Boolean            @default(false)
   // WHY: Member booking existence and attendance confirmation are distinct states.

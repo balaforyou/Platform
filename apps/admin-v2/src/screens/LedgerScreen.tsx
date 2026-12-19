@@ -30,7 +30,12 @@ const METHOD_LABEL: Record<LedgerMethod, string> = { cash: 'Cash', upi: 'UPI', l
 // (Bala's call, 10 Sep 2026 — "a reasonable third style is your call").
 const METHOD_TONE: Record<LedgerMethod, BadgeTone> = { cash: 'success', upi: 'neutral', link: 'info', other: 'neutral' };
 
-function statusBadge(status: string): { tone: BadgeTone; label: string } {
+export function statusBadge(status: string, releaseReason?: string | null): { tone: BadgeTone; label: string } {
+  // Display only: an unpaid hold the expiry job released reads "Hold expired"; the stored status
+  // stays RELEASED_NO_SHOW (no enum change).
+  if (status === 'RELEASED_NO_SHOW' && releaseReason === 'HOLD_EXPIRED') {
+    return { tone: 'neutral', label: 'Hold expired' };
+  }
   switch (status) {
     case 'CONFIRMED':
       return { tone: 'success', label: 'Confirmed' };
@@ -112,7 +117,7 @@ export function LedgerScreen() {
       key: 'status',
       header: 'Status',
       render: (r) => {
-        const s = statusBadge(r.status);
+        const s = statusBadge(r.status, r.releaseReason);
         return <Badge tone={s.tone}>{s.label}</Badge>;
       },
     },

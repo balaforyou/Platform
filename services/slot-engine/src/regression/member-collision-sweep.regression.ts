@@ -1,4 +1,4 @@
-import { Section, signJwt, fixtureZone, windowStartInZoneToday, zoneLocalHHmm, zoneLocalIsoWeekday } from '@badminton/test-harness';
+import { Section, captureTestPayment, signJwt, fixtureZone, windowStartInZoneToday, zoneLocalHHmm, zoneLocalIsoWeekday } from '@badminton/test-harness';
 import { BookingStatus } from '@badminton/database';
 import { db, baseUrl, internalKey, guestToken, bookingHeaders, SlotEngineContext, TENANT_ID, ZONED_BRANCH_ID, defaultTermDates } from './_fixtures';
 
@@ -262,6 +262,7 @@ export const memberCollisionSweepSections: Section<SlotEngineContext>[] = [
       const originalPrice = guestBooking.price;
       // The sweep's HELD branch cancels outright, no relocation attempted -- a real collision
       // (not just a HELD hold) needs a CONFIRMED booking, matching a real paid guest reservation.
+      await captureTestPayment(db, { bookingId: guestBooking.id }); // F-351: confirm needs a captured payment
       const confirmRes = await fetch(`${baseUrl}/bookings/${guestBooking.id}/confirm`, {
         method: 'POST', headers: { Authorization: `Bearer ${internalKey}` },
       });
@@ -315,6 +316,7 @@ export const memberCollisionSweepSections: Section<SlotEngineContext>[] = [
         throw new Error(`F-207.2 cancel setup: expected guest booking 201, got ${guestBookRes.status}`);
       }
       const guestBooking = ((await guestBookRes.json()) as any).data;
+      await captureTestPayment(db, { bookingId: guestBooking.id }); // F-351: confirm needs a captured payment
       const confirmRes = await fetch(`${baseUrl}/bookings/${guestBooking.id}/confirm`, {
         method: 'POST', headers: { Authorization: `Bearer ${internalKey}` },
       });

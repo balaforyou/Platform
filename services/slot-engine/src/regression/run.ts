@@ -15,6 +15,7 @@ import { coPlayerAndAlignmentSections } from './co-player-and-alignment.regressi
 import { multiSlotBookingSections } from './multi-slot-booking.regression';
 import { dailyBookingCapSections } from './daily-booking-cap.regression';
 import { bookingOrdersSections } from './booking-orders.regression';
+import { paymentGuardAndHoldPolicySections } from './payment-guard-and-hold-policy.regression';
 import { courtSlotIndexSections } from './court-slot-index.regression';
 import { nextAvailableDateSections } from './next-available-date.regression';
 import { moduleEntitlementSections } from './module-entitlement.regression';
@@ -61,6 +62,7 @@ async function main() {
         ...multiSlotBookingSections,
         ...dailyBookingCapSections,
         ...bookingOrdersSections,
+        ...paymentGuardAndHoldPolicySections,
         ...courtSlotIndexSections,
         ...nextAvailableDateSections,
         ...moduleEntitlementSections,

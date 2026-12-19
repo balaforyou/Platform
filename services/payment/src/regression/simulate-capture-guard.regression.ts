@@ -1,4 +1,5 @@
-import { Section, signJwt } from '@badminton/test-harness';
+import path from 'path';
+import { Section, signJwt, startServices, stopServices } from '@badminton/test-harness';
 import { db, paymentUrl, internalKey, userToken, TENANT_ID, BRANCH_ID, USER_ID, PaymentContext } from './_fixtures';
 
 /**
@@ -143,6 +144,32 @@ export const simulateCaptureGuardSections: Section<PaymentContext>[] = [
       await db.booking.deleteMany({ where: { id: { in: [intent.referenceId, intent2.referenceId] } } });
       await db.availabilityWindow.deleteMany({ where: { id: window.id } });
       await db.resourcePool.deleteMany({ where: { id: pool.id } });
+    },
+  },
+
+  {
+    name: 'F-350: simulate-capture is 404 unless ENABLE_TEST_PAYMENT_ROUTES is exactly "true", even with NODE_ENV=development and the real internal key',
+    async run() {
+      // The suite's own payment service runs with the flag on (from .env). Spawn extra instances on
+      // spare ports with the flag unset and set to a near-miss value, NODE_ENV=development (the
+      // deployed demo's value, which is what made the old NODE_ENV-only gate unsafe).
+      const entry = path.join(__dirname, '../index.js');
+      for (const [port, flag] of [[3014, ''], [3015, '1']] as const) {
+        const [svc] = await startServices([
+          { name: `payment-flag-${flag || 'unset'}`, entry, port, env: { NODE_ENV: 'development', ENABLE_TEST_PAYMENT_ROUTES: flag, INTERNAL_SERVICE_KEY: internalKey } },
+        ]);
+        try {
+          const res = await fetch(`${svc.url}/payments/test/simulate-capture`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${internalKey}` },
+            body: JSON.stringify({ bookingId: 'f350-any-booking' }),
+          });
+          console.log('F350_EVIDENCE', JSON.stringify({ flag: flag || '(unset)', nodeEnv: 'development', status: res.status }));
+          if (res.status !== 404) throw new Error(`Expected 404 with ENABLE_TEST_PAYMENT_ROUTES=${JSON.stringify(flag)}, got ${res.status}`);
+        } finally {
+          stopServices([svc]);
+        }
+      }
     },
   },
 ];

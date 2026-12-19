@@ -1,4 +1,4 @@
-import { Section, signJwt, inspect, fixtureZone, windowStartInZoneToday, zoneLocalHHmm, zoneLocalIsoWeekday } from '@badminton/test-harness';
+import { Section, captureTestPayment, signJwt, inspect, fixtureZone, windowStartInZoneToday, zoneLocalHHmm, zoneLocalIsoWeekday } from '@badminton/test-harness';
 import {
   db,
   slotEngineUrl,
@@ -127,6 +127,13 @@ export const manualBookingSections: Section<PaymentContext>[] = [
       }));
       const heldId = heldRes.json.data.id;
       const beforeStatus = (await db.booking.findUnique({ where: { id: heldId } }))?.status;
+      // Step 1 (F-351): the primitive now refuses a booking with no captured payment. Prove the
+      // refusal first, then record a captured payment (what every real caller leaves behind) and confirm.
+      const refused = await fetch(`${slotEngineUrl}/bookings/${heldId}/confirm`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${internalKey}` }, body: '{}',
+      });
+      if (refused.status !== 409) throw new Error(`standalone confirm without a captured payment: expected 409, got ${refused.status}`);
+      await captureTestPayment(db, { bookingId: heldId });
       await fetch(`${slotEngineUrl}/bookings/${heldId}/confirm`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${internalKey}` }, body: '{}',
       });

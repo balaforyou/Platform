@@ -43,6 +43,8 @@ x-dev-mounts: &dev_mounts
 
 x-common-env: &common_env
   NODE_ENV: development
+  # F-350: local dev only. Enables POST /payments/test/simulate-capture (the PWA's Simulate Payment button).
+  ENABLE_TEST_PAYMENT_ROUTES: "true"
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
   # Fixed dev values — NOT secrets. All services must agree on these two or the
   # internal-key / JWT checks between services fail.

@@ -1528,9 +1528,19 @@ server.post('/refunds/override', async (request, reply) => {
 // replacement for it, plus the same booking-ownership check every other booking-scoped
 // payment route already enforces (F-045's pattern).
 server.post('/payments/test/simulate-capture', async (request, reply) => {
-  if (process.env.NODE_ENV === 'production') {
+  // F-350 (demo pivot Step 1): gated on an explicit opt-in flag, default OFF, in addition to the
+  // production check. NODE_ENV alone was not enough: the demo VM runs NODE_ENV=development, which
+  // left a route that captures a payment and confirms a booking with no gateway involved open to
+  // any booking owner. Same fail-closed pattern as ADMIN_DEV_LOGIN. Set ENABLE_TEST_PAYMENT_ROUTES=true
+  // only for local dev, CI regression and e2e. Must never be set on a deployed stack.
+  if (process.env.NODE_ENV === 'production' || process.env.ENABLE_TEST_PAYMENT_ROUTES !== 'true') {
     reply.status(404);
-    throw new Error('Not Found');
+    // statusCode is set on the error itself: a bare `throw new Error` after reply.status() surfaced as
+    // a 500 here, so the old production gate was answering 500, not the 404 its comment promised.
+    const err = new Error('Not Found');
+    (err as any).statusCode = 404;
+    (err as any).code = 'NOT_FOUND';
+    throw err;
   }
 
   const claims = await requireInternalOrOwnerJwt(request, reply);

@@ -2717,3 +2717,52 @@ Surfaced: Claude Code, 13 Oct 2026, running the admin-v2 e2e suite for S1 (PR #1
 Description: `auth-ceremony.spec.ts` criteria 3-5 asserts `#admin-identity-email` and `#admin-identity-roles`, which no longer exist in src, so it fails on main; `claims.test.ts` was also stale (fixed in PR #146). Neither suite runs in CI.
 Confirmed-ID: F-348
 Confirmed: assigned by Chief 18 Oct 2026, logged 18 Oct 2026
+
+### near-midnight-regression-scenarios-throw-in-last-minutes-of-utc-day
+Batch: admin demo pivot Day 0, 19 Dec 2026
+Surfaced: Chief, 19 Dec 2026 (one-line description); row text drafted by Claude Code from the code.
+Description: three regression tests throw in the last minutes of the UTC day, so a run near 23:58 UTC fails with no product defect: F-065 and F-022 (`low-occupancy-release.regression.ts:89-92`, `:250-253`) and F-048 (via `withinTodayUtc`, `_fixtures.ts:87-96`, called at `guest-booking.regression.ts:212`).
+Confirmed-ID: F-349
+Confirmed: assigned by Chief 19 Dec 2026, logged 19 Dec 2026
+
+### simulate-capture-route-gated-on-node-env-only
+Batch: admin demo pivot Day 0, 19 Dec 2026
+Surfaced: Claude Code, 19 Dec 2026, Day 0 evidence on a local scratch database.
+Description: `POST /payments/test/simulate-capture` returns 404 only when `NODE_ENV=production`; under any other value a guest JWT confirms its own booking with no gateway payment (reproduced: intent `captured`, booking `CONFIRMED`).
+Confirmed-ID: F-350
+Confirmed: assigned by Chief 19 Dec 2026, logged 19 Dec 2026
+
+### booking-confirm-route-does-not-verify-captured-payment
+Batch: admin demo pivot Day 0, 19 Dec 2026
+Surfaced: Claude Code, 19 Dec 2026, Day 0 evidence on a local scratch database.
+Description: `POST /bookings/:id/confirm` (internal key only) confirms a HELD booking that has no `PaymentIntent` at all (reproduced: `200`, `CONFIRMED`); `BookingRule.prepaymentRequired` is never read at confirm time.
+Confirmed-ID: F-351
+Confirmed: assigned by Chief 19 Dec 2026, logged 19 Dec 2026
+
+### blocked-window-inclusive-boundary-blocks-adjacent-slot
+Batch: admin demo pivot Day 0, 19 Dec 2026
+Surfaced: Claude Code, 19 Dec 2026, Day 0 evidence on a local scratch database.
+Description: the BlockedWindow overlap check uses `lte`/`gte`, so a block on 13:00-14:00 also refuses 14:00-15:00 (409 SLOT_BLOCKED); a non-adjacent slot booked.
+Confirmed-ID: F-352
+Confirmed: assigned by Chief 19 Dec 2026, logged 19 Dec 2026
+
+### closed-override-does-not-block-already-generated-windows
+Batch: admin demo pivot Day 0, 19 Dec 2026
+Surfaced: Claude Code, 19 Dec 2026, Day 0 evidence on a local scratch database.
+Description: a CLOSED override only stops generation; windows that already exist stay bookable (guest and admin bookings on the closed day both returned 201).
+Confirmed-ID: F-353
+Confirmed: assigned by Chief 19 Dec 2026, logged 19 Dec 2026
+
+### member-routes-and-member-attendance-have-no-entitlement-check
+Batch: admin demo pivot Day 0, 19 Dec 2026
+Surfaced: Claude Code, 19 Dec 2026, Day 0 evidence on a local scratch database.
+Description: `/member/today-assignment` (and confirm/decline), `/member/calendar` and `GET /branches/:id/member-attendance` carry no MEMBER_MANAGEMENT check although the group and assignment routes do.
+Confirmed-ID: F-354
+Confirmed: assigned by Chief 19 Dec 2026, logged 19 Dec 2026
+
+### payment-routes-set-reply-status-then-bare-throw-answer-500
+Batch: admin demo pivot Step 1, 19 Dec 2026
+Surfaced: Claude Code, 19 Dec 2026, testing the F-350 gate for PR #155.
+Description: payment-service routes that call `reply.status(n)` and then throw an `Error` with no `statusCode` answer 500 (observed on the old simulate-capture production gate and on its no-intent branch); the rest of the 77 `reply.status(` sites are not audited.
+Confirmed-ID: F-355
+Confirmed: assigned by Chief 19 Dec 2026, logged 19 Dec 2026

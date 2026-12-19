@@ -1,4 +1,4 @@
-import { Section, inspect } from '@badminton/test-harness';
+import { Section, inspect, captureTestPayment } from '@badminton/test-harness';
 import {
   db,
   baseUrl,
@@ -197,6 +197,7 @@ export const multiSlotBookingSections: Section<SlotEngineContext>[] = [
         throw new Error(`Expected summed price 200 (2 x 100 FLAT), got ${parent.price}`);
       }
 
+      await captureTestPayment(db, { bookingId: parent.id }); // F-351: confirm needs a captured payment
       const confirmRes = await inspect(
         await fetch(`${baseUrl}/bookings/${parent.id}/confirm`, {
           method: 'POST',
@@ -267,6 +268,7 @@ export const multiSlotBookingSections: Section<SlotEngineContext>[] = [
       const parent = createRes.json?.data ?? createRes.json;
       const child = parent.childBookings[0];
 
+      await captureTestPayment(db, { bookingId: parent.id }); // F-351: confirm needs a captured payment
       await fetch(`${baseUrl}/bookings/${parent.id}/confirm`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${internalKey}` },
@@ -378,6 +380,7 @@ export const multiSlotBookingSections: Section<SlotEngineContext>[] = [
       // Direct /check-in on the child id (needs CONFIRMED first to isolate the guard from
       // the status-precondition check — confirm the PARENT properly, which cascades, then
       // attempt check-in directly on the child).
+      await captureTestPayment(db, { bookingId: parent.id }); // F-351: confirm needs a captured payment
       await fetch(`${baseUrl}/bookings/${parent.id}/confirm`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${internalKey}` },

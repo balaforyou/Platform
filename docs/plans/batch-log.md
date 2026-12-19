@@ -5290,3 +5290,14 @@ F-336 (Medium, provisional), F-337 (Low, provisional), F-338 (Medium, provisiona
 ## Batch -- F-337 in-window CI run (docs only, no-op)
 
 **18 Dec 2026. Docs only: no code, no deploy.** This entry exists so that `regression` runs on a PR, and then on `main` after the merge, inside the F-337 failure window (21:00-24:00 UTC) with the #152 fix (`2f84821`) on `main`. The run IDs and UTC times are recorded in the F-337 Resolved update, not here.
+
+## Batch -- admin demo pivot, Step 1: payment mode, hold policy, confirm guard, simulate-capture flag
+
+**19 Dec 2026. Local only, not deployed, not merged.** Implements Step 1 of `docs/plans/admin-demo-day0-step1-plan.md` after Chief's rulings of 19 Dec 2026.
+
+- **Migration `20261219120000_demo_payment_mode_hold_policy`** (additive, no backfill): `Tenant.paymentMode` (OFFLINE default; ONLINE exists in the enum but `PATCH /tenants/:id` refuses it with 400 `PAYMENT_MODE_NOT_AVAILABLE`), `Tenant.holdPolicy` (MINUTES_30 default, UNTIL_SLOT_START), `Booking.releaseReason` (nullable, set only by the `held_booking_expiry` job to `HOLD_EXPIRED`). No `BookingStatus` change. `BookingRule.prepaymentRequired` stays unread; a schema comment says so.
+- **Hold policy replaces the 5-minute literal** at the three hold-creation sites in `services/slot-engine/src/index.ts` (`POST /bookings`, `POST /booking-orders`, `POST /bookings/negotiated`) through `holdPolicy.ts`. **Deliberate behaviour change for every existing tenant: holds go from 5 to 30 minutes** (Chief ruling, JBC not live). A hold never ends sooner than 5 minutes from now (floor), so a slot starting in two minutes can still be paid for.
+- **F-351:** `POST /bookings/:id/confirm` returns 409 `PAYMENT_NOT_CAPTURED` unless a `guest_booking` PaymentIntent for that booking is `captured`. Real callers checked: Razorpay webhook, verify-payment and `POST /bookings/manual` all capture first; the reconcile job only selects captured intents; member attendance confirm is a different route and unchanged. Test callers that confirmed with no payment now call the harness helper `captureTestPayment`.
+- **F-350:** `POST /payments/test/simulate-capture` is 404 unless `ENABLE_TEST_PAYMENT_ROUTES` is exactly `true` (and still 404 in production). Set in `.env.ci` and `docker-compose.dev.yml`; **not** added to `deploy/gcp-vm` (its `.env.ci` is baked into shipped images). While testing it, found that the old production branch answered **500, not 404** (`reply.status(404)` then a bare throw); the new branch sets `statusCode` on the error.
+- **Admin:** a "Payments and holds" card on Branch Settings (hold policy editable by the owner; "Online payments" shown disabled as coming soon) and the guest ledger labels expired holds "Hold expired" from `releaseReason`.
+- **Not done, by ruling:** F-353 (CLOSED override), F-354 (member entitlement gaps) and F-352 (BlockedWindow boundary) are logged only. F-350 and F-351 stay `Open` in the register until this PR merges.

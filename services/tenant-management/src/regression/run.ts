@@ -8,6 +8,7 @@ import { branchLifecycleSections } from './branch-lifecycle.regression';
 import { roleScopingSections } from './role-scoping.regression';
 import { moduleEntitlementSections } from './module-entitlement.regression';
 import { guestPricingSections } from './guest-pricing.regression';
+import { paymentModeHoldPolicySections } from './payment-mode-hold-policy.regression';
 
 async function main() {
   console.log('Starting local servers (Slot Engine, Identity & Auth, Tenant Management)...');
@@ -39,7 +40,7 @@ async function main() {
     // Order matters: branch-lifecycle creates Branch A, which role-scoping reuses.
     const results = await runSections<TenantContext>(
       'tenant-management',
-      [...branchLifecycleSections, ...roleScopingSections, ...moduleEntitlementSections, ...guestPricingSections],
+      [...branchLifecycleSections, ...roleScopingSections, ...moduleEntitlementSections, ...guestPricingSections, ...paymentModeHoldPolicySections],
       context,
     );
     passed = allPassed(results);

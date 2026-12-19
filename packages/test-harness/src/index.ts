@@ -19,3 +19,4 @@ export * from './assertions';
 export * from './database-guard';
 export * from './fixtureZone';
 export * from './zonedBranch';
+export * from './capturedPayment';
