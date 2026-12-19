@@ -22,6 +22,7 @@ import { cityFromAddress, describeSchedule, to12h } from './branchSettings/forma
 import { useBranchList, useSaveBranchSettings } from './branchSettings/queries';
 import { SpecialHours } from './branchSettings/SpecialHours';
 import { PaymentAndHolds } from './branchSettings/PaymentAndHolds';
+import { TenantLogoCard } from './branchSettings/TenantLogoCard';
 import { CourtNames } from './branchSettings/CourtNames';
 
 const HHMM = /^\d{2}:\d{2}$/;
@@ -331,6 +332,7 @@ export function BranchSettingsScreen() {
         Save changes
       </Button>
 
+      {isOwner ? <TenantLogoCard /> : null}
       <CourtNames branchId={selected?.id} canEdit={isOwner || !!user?.roles?.includes(`branch_manager:${selected?.id}`)} />
 
       <PaymentAndHolds isOwner={isOwner} />

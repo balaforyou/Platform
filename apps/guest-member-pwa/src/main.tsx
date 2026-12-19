@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import TenantLogo from './components/TenantLogo';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -557,7 +558,7 @@ function MainDashboard() {
           className="inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider"
           style={{ background: 'var(--color-accent-100)', color: 'var(--color-accent-700)', fontFamily: 'var(--font-body-organic)' }}
         >
-          <MapPin className="h-3.5 w-3.5" />
+          <TenantLogo src={tenant?.logo} name={tenant?.name} size={18} fallback={<MapPin className="h-3.5 w-3.5" />} />
           <span>{tenant?.name}</span>
         </div>
         {/* 26 Sep 2026 UI-polish batch, Option B (Bala-confirmed): the heading now carries the

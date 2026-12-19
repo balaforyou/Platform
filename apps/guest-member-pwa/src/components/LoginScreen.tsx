@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import TenantLogo from './TenantLogo';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, useTenant, renderGoogleButton } from '@badminton/ui-shared';
 import { verifyGoogle as verifyGoogleCall } from '../lib/auth';
@@ -160,7 +161,8 @@ export default function LoginScreen() {
     <div className="min-h-screen flex flex-col" style={{ background: 'var(--color-bg)' }}>
       {/* F-192 Slice F: the shared dark band -- the wordmark moves here off the gradient strip. */}
       <div className="flex-none flex items-center justify-between mx-auto w-full max-w-md" style={{ background: 'var(--color-neutral-900)', padding: '15px 18px' }}>
-        <span style={{ fontFamily: 'var(--font-heading)', fontSize: '19px', color: 'var(--color-bg)' }}>
+        <span className="inline-flex items-center gap-2" style={{ fontFamily: 'var(--font-heading)', fontSize: '19px', color: 'var(--color-bg)' }}>
+          <TenantLogo src={tenant?.logo} name={tenant?.appName} size={26} />
           {tenant?.appName || 'Courts'}
         </span>
         <span style={{ fontFamily: 'var(--font-body-organic)', fontSize: '11px', fontWeight: 700, letterSpacing: '0.1em', color: 'var(--color-neutral-400)' }}>
