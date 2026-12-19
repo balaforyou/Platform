@@ -28,9 +28,9 @@ export function describeHold(
   slotStart: string | null | undefined,
   now: number = Date.now(),
 ): { kind: 'until_start' | 'minutes' | 'unknown'; minutes?: number } {
-  const held = heldUntil ? new Date(heldUntil).getTime() : NaN;
+  const held = heldUntil ? new Date(heldUntil).getTime() : Number.NaN;
   if (Number.isNaN(held)) return { kind: 'unknown' };
-  const start = slotStart ? new Date(slotStart).getTime() : NaN;
+  const start = slotStart ? new Date(slotStart).getTime() : Number.NaN;
   if (!Number.isNaN(start) && held >= start) return { kind: 'until_start' };
   return { kind: 'minutes', minutes: Math.max(0, Math.ceil((held - now) / 60000)) };
 }

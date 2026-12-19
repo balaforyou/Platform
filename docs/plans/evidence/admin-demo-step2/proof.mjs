@@ -16,7 +16,7 @@ const log = (k, v) => { res.steps.push({ k, v }); console.log('PROOF', k, JSON.s
 const ih = { 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}` };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const untilUp = async (url) => { for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) return; } catch { /* not up yet */ } await wait(500); } };
-const startVite = (dir, port) => spawn('pnpm', ['exec', 'vite', '--host', 'localhost', '--port', String(port), '--strictPort'], { cwd: `${REPO}/${dir}`, stdio: 'ignore' });
+const startVite = (dir, port) => spawn(process.execPath, [createRequire(`${REPO}/${dir}/package.json`).resolve('vite/package.json').replace('package.json', 'bin/vite.js'), '--host', 'localhost', '--port', String(port), '--strictPort'], { cwd: `${REPO}/${dir}`, stdio: 'ignore' });
 const svc = (name, port, env) => ({ name, entry: `${REPO}/services/${name}/dist/index.js`, port, env });
 
 const services = await H.startServices([
@@ -62,6 +62,7 @@ try {
     if (!b.j.data) log('hold_failed', { s: b.s, j: b.j, w });
     return b.j.data;
   };
+  const TXN = `PROOF-TXN-${Date.now()}`; // unique per run: the scratch DB persists across runs
   const b1 = await mkHeld(0), b2 = await mkHeld(2), b3 = await mkHeld(4), b4 = await mkHeld(30);
   log('held_bookings', [b1, b2, b3, b4].map((b) => ({ status: b.status, minutes: Math.round((new Date(b.heldUntil) - Date.now()) / 60000) })));
 
@@ -113,18 +114,19 @@ try {
   for (let i = 0; i < 30; i++) { if ((await db.booking.findUnique({ where: { id: b1.id } })).status === 'CONFIRMED') break; await wait(300); }
   const pi1 = await db.paymentIntent.findFirst({ where: { referenceId: b1.id } });
   log('cash_recorded', { booking: (await db.booking.findUnique({ where: { id: b1.id } })).status, intent: { status: pi1.status, amount: pi1.amount, method: pi1.method, recordedByIsOwner: pi1.recordedByUserId === owner.id, recordedAtSet: !!pi1.recordedAt, gatewayRefPrefix: pi1.gatewayRef.slice(0, 5) } });
+  await page.getByRole('button', { name: 'Record payment' }).nth(2).waitFor({ state: 'detached', timeout: 10000 }); // list refetched: b1 left Awaiting payment
   // UPI on b2, then the same txn id on b3 -> refused
   const upi = async (txn) => {
     await page.getByRole('button', { name: 'Record payment' }).first().click();
     await page.getByLabel('Method').selectOption('upi_qr');
     await page.getByLabel('UPI transaction ID').fill(txn);
   };
-  await upi('PROOF-TXN-1');
+  await upi(TXN);
   await page.getByRole('button', { name: /Record ₹300 and confirm/ }).click();
   for (let i = 0; i < 30; i++) { if ((await db.booking.findUnique({ where: { id: b2.id } })).status === 'CONFIRMED') break; await wait(300); }
   const pi2 = await db.paymentIntent.findFirst({ where: { referenceId: b2.id } });
   log('upi_recorded', { booking: (await db.booking.findUnique({ where: { id: b2.id } })).status, method: pi2.method, gatewayRef: pi2.gatewayRef });
-  await upi('PROOF-TXN-1');
+  await upi(TXN);
   await page.getByRole('button', { name: /Record ₹300 and confirm/ }).click();
   await wait(1500);
   await page.screenshot({ path: `${OUT}/6-admin-duplicate-upi-refused.png` });
