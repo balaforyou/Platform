@@ -2650,6 +2650,7 @@ server.get('/resource-pools/:id/guest-ledger', async (request, reply) => {
       bookingId: b.id,
       status: b.status,
       releaseReason: b.releaseReason ?? null, // 'HOLD_EXPIRED' only from held_booking_expiry
+      heldUntil: b.heldUntil, // Step 2: the pay-at-venue deadline for the "Awaiting payment" view
       date: b.window.startTime,
       windowStart: b.window.startTime,
       windowEnd: b.window.endTime,

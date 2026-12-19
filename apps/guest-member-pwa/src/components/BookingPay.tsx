@@ -5,7 +5,8 @@ import { useAuth, useTenant } from '@badminton/ui-shared';
 import { MapPin, ArrowLeft, ShieldCheck, ShieldAlert } from 'lucide-react';
 import LoadingState from './ui/LoadingState';
 import { TERMS_VERSION } from '../constants/terms';
-import { buildRazorpayPrefill, resolveConfirmedRedirect } from '../lib/bookingPayLogic';
+import { buildRazorpayPrefill, describeHold, resolveConfirmedRedirect } from '../lib/bookingPayLogic';
+import CancelBookingModal from './CancelBookingModal';
 
 export default function BookingPay() {
   const { bookingId } = useParams();
@@ -22,6 +23,10 @@ export default function BookingPay() {
   const [intent, setIntent] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
+  // Step 2 (pay-at-venue): OFFLINE tenants hold the slot and take payment at the venue.
+  const [venueHeld, setVenueHeld] = useState(false);
+  const [venueCancelOpen, setVenueCancelOpen] = useState(false);
+  const [venueCancelled, setVenueCancelled] = useState(false);
 
   // F-163: two genuinely different failures were previously funnelled into one state, and the
   // render guard below turns any non-null value into a full-page takeover.
@@ -339,6 +344,27 @@ export default function BookingPay() {
     await handleRazorpayCheckout(activeIntent);
   };
 
+  const offlineMode = tenant?.paymentMode === 'OFFLINE';
+
+  // Pay-at-venue: only the terms are recorded (same server call and TERMS_VERSION as the online
+  // flow); no payment intent is created. The booking is already HELD with its deadline.
+  const handleHoldPress = async () => {
+    try {
+      setAcceptingTerms(true);
+      setTermsError(null);
+      await apiRequest(`/slot-engine/bookings/${bookingId}/terms`, {
+        method: 'POST',
+        token: accessToken,
+        body: JSON.stringify({ termsVersion: TERMS_VERSION }),
+      });
+      setVenueHeld(true);
+    } catch (err: any) {
+      setTermsError(err.message || 'Could not hold your slot. Please try again.');
+    } finally {
+      setAcceptingTerms(false);
+    }
+  };
+
   if (loading) {
     return <LoadingState variant="full" label="Securing payment gateway…" />;
   }
@@ -561,12 +587,48 @@ export default function BookingPay() {
           )}
         </div>
 
+        {offlineMode && (() => {
+          const hold = describeHold(booking.heldUntil, booking.window?.startTime);
+          const deadline = booking.heldUntil
+            ? formatBranchTime(booking.heldUntil, branchAbout?.timezone, { hour: '2-digit', minute: '2-digit' })
+            : '';
+          return (
+            <div
+              id="pay-at-venue-panel"
+              className="p-4 space-y-2"
+              style={{ background: 'var(--color-neutral-100)', border: '1px solid var(--color-neutral-300)', borderRadius: '16px', fontFamily: 'var(--font-body-organic)' }}
+            >
+              <div className="text-sm font-bold" style={{ color: 'var(--color-text)' }}>
+                {venueHeld ? 'Your slot is held' : 'Pay at the venue'}
+              </div>
+              <p className="text-xs" style={{ color: 'var(--color-neutral-600)', lineHeight: 1.55 }}>
+                {venueHeld ? `Pay ₹${payAmount} at the venue to confirm. ` : `Hold this slot now and pay ₹${payAmount} at the venue. `}
+                {hold.kind === 'until_start'
+                  ? 'The hold lasts until the slot starts.'
+                  : hold.kind === 'minutes'
+                    ? `Pay within ${hold.minutes} minutes${deadline ? ` (by ${deadline})` : ''} or the slot is released.`
+                    : ''}
+              </p>
+              {termsError && <p className="text-xs" style={{ color: 'var(--color-destructive)' }} id="venue-hold-error">{termsError}</p>}
+              <button
+                type="button"
+                onClick={() => setVenueCancelOpen(true)}
+                className="text-xs underline"
+                style={{ color: 'var(--color-neutral-600)' }}
+                id="venue-cancel-btn"
+              >
+                Cancel this booking
+              </button>
+            </div>
+          );
+        })()}
+
         {/* Payment methods -- dev-only simulate button has no mockup equivalent (mockup shows one
             sticky Pay button only), kept per this project's governing principle: real V1
             functionality with no mockup equivalent is fitted in, never dropped. Not part of the
             sticky footer below since it's a secondary, dev-only path. */}
         <div className="space-y-3">
-          {isDev && (
+          {isDev && !offlineMode && (
             <button
               onClick={handleMockPayment}
               disabled={paying || acceptingTerms}
@@ -637,6 +699,28 @@ export default function BookingPay() {
           sm:static sm:px-0 sm:pt-0 sm:pb-6"
         style={{ background: 'var(--color-neutral-100)', borderTop: '1px solid var(--color-neutral-300)' }}
       >
+        {offlineMode ? (
+          venueHeld ? (
+            <button
+              onClick={() => navigate('/bookings/my')}
+              className="flex-1 min-h-[54px] rounded-xl font-bold text-[15px]"
+              style={{ background: 'var(--color-accent-700)', color: 'var(--slot-selected-label)', border: 'none' }}
+              id="venue-view-bookings-btn"
+            >
+              View my bookings
+            </button>
+          ) : (
+            <button
+              onClick={handleHoldPress}
+              disabled={acceptingTerms}
+              className="flex-1 min-h-[54px] rounded-xl font-bold text-[15px] flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              style={{ background: 'var(--color-accent-700)', color: 'var(--slot-selected-label)', border: 'none' }}
+              id="venue-hold-btn"
+            >
+              {acceptingTerms ? <LoadingState variant="inline" /> : <span>Hold my slot · pay ₹{payAmount} at the venue</span>}
+            </button>
+          )
+        ) : (
         <button
           onClick={handlePayPress}
           disabled={paying || acceptingTerms}
@@ -653,8 +737,21 @@ export default function BookingPay() {
             </>
           )}
         </button>
+        )}
       </div>
       <div className="sm:hidden" style={{ height: '90px' }} />
+      {venueCancelOpen && (
+        <CancelBookingModal
+          bookingId={bookingId as string}
+          booking={booking}
+          branchAbout={branchAbout}
+          onClose={() => {
+            setVenueCancelOpen(false);
+            if (venueCancelled) navigate('/bookings/my', { replace: true });
+          }}
+          onSuccess={() => setVenueCancelled(true)}
+        />
+      )}
     </div>
   );
 }

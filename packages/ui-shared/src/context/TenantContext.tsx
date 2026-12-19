@@ -9,6 +9,9 @@ export interface TenantBranding {
   appName: string;
   logo: string | null;
   themeColor: string;
+  /** Demo pivot Step 1: OFFLINE = pay at the venue (the only settable mode today). */
+  paymentMode?: 'OFFLINE' | 'ONLINE';
+  holdPolicy?: 'MINUTES_30' | 'UNTIL_SLOT_START';
 }
 
 interface TenantContextType {

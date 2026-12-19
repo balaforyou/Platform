@@ -165,6 +165,27 @@ export function useGuestLedger(poolId?: string) {
   });
 }
 
+/**
+ * Step 2 (pay-at-venue): record cash / UPI received for a booking that is already HELD
+ * (`POST /payment/bookings/:id/record-payment`). One Idempotency-Key per dialog attempt is
+ * passed in by the caller so a retry of the same attempt cannot double-record.
+ */
+export function useRecordPayment(poolId?: string) {
+  const api = useAdminApi();
+  const qc = useQueryClient();
+  return useMutation<
+    ManualBookingResult,
+    Error,
+    { bookingId: string; paymentMethod: 'cash' | 'upi_qr'; upiTransactionId?: string; idempotencyKey: string }
+  >({
+    mutationFn: ({ bookingId, idempotencyKey, ...body }) =>
+      api.post<ManualBookingResult>(`/payment/bookings/${bookingId}/record-payment`, body, {
+        'Idempotency-Key': idempotencyKey,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['guest-ledger', poolId] }),
+  });
+}
+
 /** F-229: record a manual / walk-in booking (Step 3 — cash / razorpay_link / upi_qr). */
 export function useCreateManualBooking() {
   const api = useAdminApi();
